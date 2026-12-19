@@ -89,6 +89,20 @@ div[data-baseweb="select"] > div {{ border-radius: 14px; background: #F2F4F6; bo
 .summary {{ background: white; border: 1px solid #EEF0F2; border-radius: 22px; padding: 6px 20px; margin: 10px 0 8px; }}
 .word span {{ color: {GRAY}; font-weight: 500; font-size: 0.85rem; margin-left: 4px; }}
 
+/* 화면 안내 */
+.guide {{ background: {GREEN_LIGHT}; border-radius: 18px; padding: 14px 18px; margin: 4px 0 18px; }}
+.guide .gt {{ font-size: 0.85rem; font-weight: 700; color: {GREEN}; margin-bottom: 6px; }}
+.guide ol {{ margin: 0; padding-left: 1.2rem; }}
+.guide li {{ font-size: 0.92rem; color: #333D4B; line-height: 1.6; }}
+[class*="st-key-menu"] {{ background: #F9FAFB; border-radius: 20px; padding: 16px 18px 14px; margin-bottom: 4px; }}
+.mtop {{ display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }}
+.mnum {{ width: 26px; height: 26px; border-radius: 50%; background: {GREEN}; color: white; font-weight: 700; font-size: 0.85rem;
+         display: flex; align-items: center; justify-content: center; flex: none; }}
+.mname {{ font-size: 1.12rem; font-weight: 700; }}
+.mq {{ font-size: 1rem; font-weight: 600; color: {GREEN}; margin: 2px 0 4px; }}
+.md {{ font-size: 0.9rem; color: #4E5968; line-height: 1.5; margin-bottom: 8px; }}
+.aicard {{ border-radius: 22px; padding: 18px 22px; margin: 10px 0 8px; border: 1px solid #EEF0F2; }}
+
 /* 탭 */
 .st-key-nav [data-testid="stHorizontalBlock"], [class*="st-key-row_"] [data-testid="stHorizontalBlock"], .st-key-ex [data-testid="stHorizontalBlock"] {{
     flex-wrap: nowrap !important; gap: 8px !important;
@@ -140,6 +154,11 @@ def cards(items):
 
 def say(text):
     st.markdown(f"<div class='say'>{text}</div>", unsafe_allow_html=True)
+
+
+def guide(steps, title="이 화면에서는"):
+    items = "".join(f"<li>{x}</li>" for x in steps)
+    st.markdown(f"<div class='guide'><div class='gt'>{title}</div><ol>{items}</ol></div>", unsafe_allow_html=True)
 
 
 def sec(text):
@@ -541,9 +560,10 @@ def risk_html(p, effects):
         chip(f"{g} {'▲' if e > 0 else '▼'} {abs(e) * 100:.0f}%p", RED if e > 0 else GREEN)
         for g, e in why[:3] if abs(e) >= 0.01
     )
-    return (f"<div class='summary'><div class='k' style='color:#8B95A1;font-size:14px'>AI 예측 · 3년 안에 문 닫을 확률</div>"
-            f"<div style='font-size:34px;font-weight:800;color:{col};letter-spacing:-0.02em'>{pct:.0f}%</div>"
-            f"<div class='d'>음식점 평균은 약 31%예요. 아래는 확률을 올리거나(▲) 내린(▼) 요인이에요.</div>"
+    level = "낮은 편" if pct < 25 else ("평균 수준" if pct < 40 else "높은 편")
+    return (f"<div class='aicard'><div style='color:#8B95A1;font-size:14px'>AI 예측 · 3년 안에 문 닫을 확률</div>"
+            f"<div style='font-size:40px;font-weight:800;color:{col};letter-spacing:-0.02em;line-height:1.2'>{pct:.0f}% <span style='font-size:18px'>{level}</span></div>"
+            f"<div class='say' style='margin:4px 0 6px'>음식점 전체 평균은 약 31%예요. 확률을 가장 많이 올리거나(▲) 내린(▼) 요인:</div>"
             f"<div style='margin-top:8px'>{chips or chip('평균과 크게 다르지 않아요', GRAY)}</div></div>"), col, pct
 
 
@@ -559,9 +579,12 @@ def verdict(sig):
     return GREEN, "비교적 괜찮은 신호예요"
 
 
+SIG_HELP = {"시점": "지금 들어가기에 이른지, 늦었는지", "경쟁": "이 동네에 같은 가게가 많은지", "생존": "이 아이템 가게가 오래 버티는지"}
+
+
 def signal_html(sig):
     rows = "".join(
-        f"<div class='sig'><div class='dot' style='background:{c}'></div><div><div class='k'>{k}</div>"
+        f"<div class='sig'><div class='dot' style='background:{c}'></div><div><div class='k'>{k} · {SIG_HELP.get(k, '')}</div>"
         f"<div class='v' style='color:{c if c != GRAY else TEXT}'>{v}</div><div class='d'>{d}</div></div></div>"
         for k, (c, v, d) in sig.items() if k != "AI 예측"
     )
@@ -789,11 +812,21 @@ td{{border-bottom:1px solid #EEF0F2;vertical-align:top}} .note{{color:#8B95A1;fo
 
 
 # ── 화면: 홈 ─────────────────────────────────────────────
+MENU = [
+    ("진단", "창업 진단", "이 아이템, 이 동네에서 3년 버틸까?",
+     "AI가 3년 안에 문 닫을 확률을 계산하고, 그 이유와 바꿔볼 수 있는 점(가게 크기·동네)을 보여줘요."),
+    ("기회 찾기", "기회 찾기", "그럼 어디서, 무엇을 하면 좋을까?",
+     "아이템을 정했다면 좋은 동네를, 동네를 정했다면 해볼 만한 아이템을 추천해요."),
+    ("지난 유행", "지난 유행", "유행 가게들은 어떻게 사라졌을까?",
+     "대만카스테라·흑당·크로플·탕후루 가게가 언제 늘고 언제 닫혔는지 보여줘요."),
+]
+
+
 def page_home(T):
-    st.markdown("<div class='title'>어떤 가게를<br>생각하고 있나요?</div>", unsafe_allow_html=True)
-    st.markdown("<div class='lead'>아이템 이름을 넣으면 전국과 우리 동네에서 그 가게들이 얼마나 열리고 닫혔는지 알려드려요.</div>", unsafe_allow_html=True)
+    st.markdown("<div class='title'>가게를 열기 전에,<br>데이터로 먼저 확인해 보세요</div>", unsafe_allow_html=True)
+    st.markdown("<div class='lead'>전국 음식점 약 130만 곳이 문을 열고 닫은 기록으로 만든 창업 도우미예요. 생각 중인 아이템을 넣어 보세요.</div>", unsafe_allow_html=True)
     kw = st.text_input("아이템", value="", placeholder="예: 베이글, 혼술바, 마라탕", label_visibility="collapsed", key="home_kw")
-    if st.button("진단하기", type="primary", key="home_go") and kw.strip():
+    if st.button("창업 진단 시작하기", type="primary", key="home_go") and kw.strip():
         go_to("진단", kw=kw.strip())
     with st.container(key="ex"):
         cols = st.columns(4)
@@ -801,14 +834,15 @@ def page_home(T):
             if c.button(ex, key=f"ex_{ex}"):
                 go_to("진단", kw=ex)
 
-    with st.container(key="ai_home"):
-        st.markdown("<div class='summary'><div style='font-weight:700;font-size:18px'>AI 폐업 예측</div>"
-                    "<div class='d'>아이템·동네·가게 크기를 넣으면, 78만 개 가게를 학습한 AI가 3년 안에 문 닫을 확률을 알려줘요.</div></div>", unsafe_allow_html=True)
-        if st.button("내 조건으로 예측해 보기", key="home_ai", type="primary", use_container_width=True):
-            if kw.strip():
-                st.session_state["a_kw"] = kw.strip()
-            go_to("AI 예측")
+    sec("이런 걸 할 수 있어요")
+    for i, (page, name, q, d) in enumerate(MENU):
+        with st.container(key=f"menu{i}"):
+            st.markdown(f"<div class='mtop'><div class='mnum'>{i + 1}</div><div class='mname'>{name}</div></div>"
+                        f"<div class='mq'>{q}</div><div class='md'>{d}</div>", unsafe_allow_html=True)
+            if st.button(f"{name} 열기", key=f"menu_go{i}", type="primary" if i == 0 else "secondary"):
+                go_to(page)
 
+    sec("요즘 흐름")
     tr = T["trending"].copy()
     tr["spark"] = tr["spark"].map(json.loads)
 
@@ -826,9 +860,9 @@ def page_home(T):
                 if b.button("보기", key=f"v_{key}{i}"):
                     go_to("진단", kw=r.keyword)
 
-    rows(tr[(tr.growth > 20) & (tr.open_12m >= 30)].head(5), "요즘 빠르게 늘어나는 가게",
+    rows(tr[(tr.growth > 20) & (tr.open_12m >= 30)].head(5), "빠르게 늘어나는 가게",
          "최근 1년 새로 연 가게 수가 작년보다 크게 늘어난 아이템이에요. 그래프는 최근 2년간 매달 새로 연 가게 수예요.", GREEN, "up")
-    rows(tr[tr.growth < -15].sort_values("growth").head(5), "요즘 줄어드는 가게",
+    rows(tr[tr.growth < -15].sort_values("growth").head(5), "줄어드는 가게",
          "작년보다 새로 여는 가게가 눈에 띄게 줄어든 아이템이에요.", BLUE, "dn")
     hot = tr[(tr.closed_pct_24m >= 15) & (tr.open_12m >= 30)].sort_values("closed_pct_24m", ascending=False).head(5)
     sec("벌써 많이 닫히고 있는 가게")
@@ -874,133 +908,24 @@ def set_region(prefix, sido, sgg_name, dong_name="전체"):
                f"{prefix}w_sido": sido, f"{prefix}w_sgg": sgg_name, f"{prefix}w_dong": dong_name})
 
 
-def page_diag(T):
-    s = load_stores()
-    st.markdown("<div class='title'>창업 진단</div>", unsafe_allow_html=True)
-    if "item_kw" not in st.session_state:
-        st.session_state["item_kw"] = st.session_state.get("kw", "")
-    kw = st.text_input("아이템", placeholder="아이템 이름 (예: 베이글) · 비워두면 동네만 진단해요", label_visibility="collapsed", key="item_kw").strip()
-    st.session_state.kw = kw
-    sido, sgg_name, dong_name = region_inputs(T, "d_")
-
-    if not kw and sido == NATION:
-        say("아이템을 넣거나 동네를 골라주세요. 둘 다 넣으면 <b>시점·경쟁·생존</b>을 한 번에 진단해요.")
-        return
-
-    area, place, sgg, did = area_of(s, T, sido, sgg_name, dong_name)
-    figs, sig = [], None
-
-    if kw:
-        F = item_facts(kw)
-        if len(F["df"]) == 0:
-            st.markdown(f"<div class='title'>'{kw}'이(가) 들어간 가게를<br>찾지 못했어요</div>", unsafe_allow_html=True)
-            say("가게 이름에 쓰이는 짧은 단어로 다시 찾아보세요. 예: '요거트아이스크림' 대신 '요거트'")
-            return
-        sig = signals(kw, F, T, sido, sgg_name, sgg, did, place)
-        vcol, vtext = verdict(sig)
-        title = f"{place}에서 {kw}" if sido != NATION else f"전국 {kw}"
-        st.markdown(f"<div class='title' style='margin-top:18px'>{title},<br><span style='color:{vcol}'>{vtext}</span></div>", unsafe_allow_html=True)
-        st.markdown(signal_html(sig), unsafe_allow_html=True)
-        st.markdown("<div class='note'>시점: 최근 1년 전국 개업·폐업 흐름 · 경쟁: 같은 시도의 다른 시군구와 비교 · 생존: 이 아이템 가게의 3년 생존율을 음식점 전체와 비교</div>", unsafe_allow_html=True)
-
-        if sido != NATION and sgg_name != ALL:
-            pyeong, fr = st.session_state.get("a_py", 15), st.session_state.get("a_frv", False)
-            p, eff = risk_result(kw, sgg[0], did, pyeong * PYEONG, fr)
-            rcol = GREEN if p < 0.25 else (AMBER if p < 0.40 else RED)
-            sig = {**sig, "AI 예측": (rcol, f"3년 안에 닫을 확률 {p * 100:.0f}%", f"{pyeong}평 · {'프랜차이즈' if fr else '개인 가게'} 기준")}
-            with st.container(key="ai_teaser"):
-                c1, c2 = st.columns([3, 1.4], vertical_alignment="center")
-                c1.markdown(f"<div class='small' style='color:#8B95A1'>AI 예측 · {pyeong}평 {'프랜차이즈' if fr else '개인 가게'} 기준</div>"
-                            f"<div style='font-size:20px;font-weight:700'>3년 안에 닫을 확률 <span style='color:{rcol}'>{p * 100:.0f}%</span></div>", unsafe_allow_html=True)
-                if c2.button("자세히 보기", key="to_ai", type="primary"):
-                    st.session_state["a_from_diag"] = True
-                    go_to("AI 예측")
-
-        a, b = st.columns(2)
-        if a.button(f"'{kw}' 하기 좋은 동네 찾기", key="to_rec"):
-            st.session_state.update({"r_kw": kw, "r_mode": "이 아이템, 어디서 하면 좋을까?"})
-            go_to("기회 찾기")
-
-        with st.expander(f"'{kw}' 자세히 보기", expanded=True):
-            detail_item(kw, F, T, figs)
-    else:
-        title, vcol, vtext = place, GREEN, "동네 진단"
-        st.markdown(f"<div class='title' style='margin-top:18px'>{josa(place, '은', '는')} 어때요?</div>", unsafe_allow_html=True)
-        b = st.columns(2)[1]
-
-    if sido != NATION:
-        with st.expander(f"{place} 자세히 보기", expanded=not kw):
-            detail_region(area, place, sgg, sgg_name, T, figs)
-
-    if figs:
-        html = report_html(title if kw else f"{place} 동네 진단", vcol, vtext, sig, figs)
-        b.download_button("진단 리포트 저장", data=html.encode("utf-8"), file_name=f"창업진단_{kw or place}.html".replace(" ", "_"),
-                          mime="text/html", key="dl", use_container_width=True)
-    st.markdown(f"<div class='note'>가게 이름에 '{kw}'가 들어간 음식점 기준이에요. 기존 가게가 메뉴만 추가한 경우는 포함되지 않아요.</div>" if kw else "", unsafe_allow_html=True)
+def risk_matrix(kw, sggs, area_m2, franchise):
+    return np.vstack([risk_features(kw, g, None, area_m2, franchise)[0] for g in sggs])
 
 
-# ── 화면: AI 예측 ────────────────────────────────────────
-def risk_matrix(kw, sggs, did, area_m2, franchise):
-    return np.vstack([risk_features(kw, g, did if i == 0 else None, area_m2, franchise)[0] for i, g in enumerate(sggs)])
-
-
-def page_ai(T):
-    ss = st.session_state
-    st.markdown("<div class='title'>문을 열면,<br>3년 뒤에도 열려 있을까요?</div>", unsafe_allow_html=True)
-    say("아이템, 동네, 가게 크기를 넣으면 AI가 <b>3년 안에 문을 닫을 확률</b>을 계산해요. 2015~2023년에 문 연 가게 약 78만 곳이 실제로 어떻게 됐는지 학습했어요.")
-    if ss.pop("a_from_diag", False):  # 진단에서 넘어오면 같은 조건 이어받기
-        ss["a_kw"] = ss.get("kw") or ss.get("item_kw", "")
-        set_region("a_", ss.get("d_sido") or NATION, ss.get("d_sgg"), ss.get("d_dong") or "전체")
-    if "a_pending" in ss:  # '다시 계산' 버튼으로 바꾼 지역
-        set_region("a_", *ss.pop("a_pending"))
-    # 화면을 떠나면 입력칸 값이 지워지므로 따로 보관해 둔 값으로 복원
-    if "a_kw" not in ss:
-        ss["a_kw"] = ss.get("kw", "")
-    if "a_pyeong" not in ss:
-        ss["a_pyeong"] = ss.get("a_py", 15)
-    if "a_fr" not in ss:
-        ss["a_fr"] = ss.get("a_frv", False)
-    kw = st.text_input("아이템", placeholder="예: 베이글", key="a_kw").strip()
-    sido, sgg_name, dong_name = region_inputs(T, "a_", default_sido="서울특별시")
-    c1, c2 = st.columns([1, 1], vertical_alignment="bottom")
-    pyeong = c1.number_input("가게 크기 (평)", min_value=3, max_value=300, step=1, key="a_pyeong")
-    fr = c2.toggle("프랜차이즈 가맹점", key="a_fr")
-    ss["a_py"], ss["a_frv"], ss["kw"] = pyeong, fr, kw
-    if not kw:
-        say("아이템을 입력해 주세요.")
-        return
-    if len(find(kw)) == 0:
-        say(f"'{kw}'이(가) 들어간 가게를 찾지 못했어요. 더 짧은 단어로 찾아보세요.")
-        return
-    if sido == NATION or sgg_name == ALL:
-        say("AI는 시군구 단위로 계산해요. <b>시군구</b>까지 골라 주세요.")
-        return
-    R = T["regions"]
-    sgg = sgg_codes(T, sido, sgg_name)[0]
-    did = None
-    if dong_name and dong_name != "전체":
-        Dg = T["dongs"]
-        did = int(Dg[(Dg["sgg"] == sgg) & (Dg["동"] == dong_name)]["dong"].iloc[0])
-    place = f"{sgg_name} {dong_name}" if did is not None else sgg_name
-    area = pyeong * PYEONG
-    p, eff = risk_result(kw, sgg, did, area, fr)
-    rh, rcol, rpct = risk_html(p, eff)
-    st.markdown(f"<div class='title' style='margin-top:18px'>{place}에서 {pyeong}평 {kw}</div>", unsafe_allow_html=True)
-    st.markdown(rh, unsafe_allow_html=True)
-
-    # 왜 이렇게 나왔나
-    sec("왜 이렇게 나왔나요?")
-    say("각 요인을 '보통 가게' 수준으로 바꿨을 때 확률이 얼마나 달라지는지예요. 빨강은 확률을 올린 요인, 초록은 내린 요인이에요.")
+def ai_reason(eff):
     E = pd.Series(eff).sort_values() * 100
+    say("각 요인을 '보통 가게' 수준으로 바꿨을 때 확률이 얼마나 달라지는지예요. <b>빨강은 확률을 올린 요인</b>, <b>초록은 내린 요인</b>이에요.")
     f = go.Figure(go.Bar(x=E.values, y=E.index, orientation="h", marker_color=[RED if v > 0 else GREEN for v in E.values],
                          text=[f"{v:+.0f}%p" for v in E.values], textposition="outside", hovertemplate="%{y}: %{x:+.1f}%p<extra></extra>"))
     f.update_xaxes(title_text="확률 변화 (%p)", zeroline=True, zerolinecolor="#B0B8C1")
-    show(style(f, 300))
+    f = style(f, 300, legend=False)
+    show(f)
+    return f
 
-    # 가게 크기
-    sec("가게 크기를 바꾸면")
+
+def ai_size(kw, sgg, did, pyeong, fr, pct, col):
     sizes = np.array([5, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60])
-    X = risk_features(kw, sgg, did, area, fr)[0]
+    X = risk_features(kw, sgg, did, pyeong * PYEONG, fr)[0]
     names = load_risk_model()[2]["features"]
     rows = []
     for franchise in (False, True):
@@ -1011,48 +936,130 @@ def page_ai(T):
             rows.append(x)
     P = risk_predict(np.vstack(rows)) * 100
     own, fra = P[: len(sizes)], P[len(sizes):]
-    f2 = go.Figure()
-    f2.add_trace(go.Scatter(x=sizes, y=own, mode="lines+markers", name="개인 가게", line=dict(color=GREEN, width=3)))
-    f2.add_trace(go.Scatter(x=sizes, y=fra, mode="lines+markers", name="프랜차이즈", line=dict(color="#B0B8C1", width=3, dash="dot")))
-    f2.add_trace(go.Scatter(x=[pyeong], y=[rpct], mode="markers", name="지금 조건", marker=dict(color=rcol, size=15, line=dict(color="white", width=2))))
-    f2.update_xaxes(title_text="가게 크기 (평)")
-    f2.update_yaxes(title_text="3년 안에 닫을 확률 (%)", ticksuffix="%")
     i10, i30 = list(sizes).index(10), list(sizes).index(30)
-    say(f"개인 가게 기준으로 10평이면 <b>{own[i10]:.0f}%</b>, 30평이면 <b>{own[i30]:.0f}%</b>예요. 작은 가게일수록 버티기 어려운 경향이 있어요.")
-    show(style(f2, 320))
+    say(f"개인 가게라면 10평은 <b>{own[i10]:.0f}%</b>, 30평은 <b>{own[i30]:.0f}%</b>예요. 점선은 같은 크기의 프랜차이즈 가맹점이에요.")
+    f = go.Figure()
+    f.add_trace(go.Scatter(x=sizes, y=own, mode="lines+markers", name="개인 가게", line=dict(color=GREEN, width=3)))
+    f.add_trace(go.Scatter(x=sizes, y=fra, mode="lines+markers", name="프랜차이즈", line=dict(color="#B0B8C1", width=3, dash="dot")))
+    f.add_trace(go.Scatter(x=[pyeong], y=[pct], mode="markers", name="지금 조건", marker=dict(color=col, size=15, line=dict(color="white", width=2))))
+    f.update_xaxes(title_text="가게 크기 (평)")
+    f.update_yaxes(title_text="3년 안에 닫을 확률 (%)", ticksuffix="%")
+    show(style(f, 320))
 
-    # 다른 동네
-    sec(f"같은 조건이면, {sido}의 다른 곳은?")
-    others = R[R["시도"] == sido]
+
+def ai_regions(T, kw, sido, sgg, sgg_name, pyeong, fr, col):
+    R = T["regions"]
     A = area_base()[0]
-    others = others[others["sgg"].map(A["rest"]).fillna(0) >= 300]
+    others = R[(R["시도"] == sido) & (R["sgg"].map(A["rest"]).fillna(0) >= 300)]
     sggs = [sgg] + [g for g in others["sgg"] if g != sgg]
-    if len(sggs) >= 3:
-        Pr = risk_predict(risk_matrix(kw, sggs, None, area, fr)) * 100
-        D = pd.DataFrame({"sgg": sggs, "p": Pr}).merge(R, on="sgg").sort_values("p")
-        here = float(D.loc[D["sgg"] == sgg, "p"].iloc[0])
-        rank = int((D["p"] < here).sum()) + 1
-        say(f"{sido} 시군구 {len(D)}곳 중 {josa(sgg_name, '은', '는')} <b>{'가장 낮아요' if rank == 1 else f'{rank}번째로 낮아요'}</b>. 같은 {pyeong}평 {josa(kw, '이라도', '라도')} 동네에 따라 확률이 달라져요.")
-        show_df = pd.concat([D.head(5), D[D["sgg"] == sgg]]).drop_duplicates("sgg").sort_values("p", ascending=False)
-        f3 = go.Figure(go.Bar(x=show_df["p"], y=show_df["시군구"], orientation="h",
-                              marker_color=[rcol if g == sgg else GREEN_MID for g in show_df["sgg"]],
-                              text=[f"{v:.0f}%" for v in show_df["p"]], textposition="outside", hovertemplate="%{y}: %{x:.0f}%<extra></extra>"))
-        f3.update_xaxes(title_text="3년 안에 닫을 확률 (%)", ticksuffix="%")
-        show(style(f3, max(240, 34 * len(show_df) + 80)))
-        best = D.iloc[0]
-        if best["sgg"] != sgg and st.button(f"가장 낮은 {best['시군구']}에서 다시 계산", key="ai_best"):
-            ss["a_pending"] = (sido, best["시군구"], "전체")
-            st.rerun()
+    if len(sggs) < 3:
+        say("같은 시도 안에 비교할 시군구가 적어요.")
+        return
+    Pr = risk_predict(risk_matrix(kw, sggs, pyeong * PYEONG, fr)) * 100
+    D = pd.DataFrame({"sgg": sggs, "p": Pr}).merge(R, on="sgg").sort_values("p")
+    here = float(D.loc[D["sgg"] == sgg, "p"].iloc[0])
+    rank = int((D["p"] < here).sum()) + 1
+    rank_txt = "가장 낮아요" if rank == 1 else f"{rank}번째로 낮아요"
+    say(f"같은 {pyeong}평 {josa(kw, '이라도', '라도')} 동네에 따라 확률이 달라져요. {sido} {len(D)}곳 중 {josa(sgg_name, '은', '는')} <b>{rank_txt}</b>.")
+    show_df = pd.concat([D.head(5), D[D["sgg"] == sgg]]).drop_duplicates("sgg").sort_values("p", ascending=False)
+    f = go.Figure(go.Bar(x=show_df["p"], y=show_df["시군구"], orientation="h",
+                         marker_color=[col if g == sgg else GREEN_MID for g in show_df["sgg"]],
+                         text=[f"{v:.0f}%" for v in show_df["p"]], textposition="outside", hovertemplate="%{y}: %{x:.0f}%<extra></extra>"))
+    f.update_xaxes(title_text="3년 안에 닫을 확률 (%)", ticksuffix="%")
+    show(style(f, max(240, 34 * len(show_df) + 80), legend=False))
+    best = D.iloc[0]
+    if best["sgg"] != sgg and st.button(f"가장 낮은 {best['시군구']}(으)로 바꿔 보기", key="ai_best"):
+        st.session_state["d_pending"] = (sido, best["시군구"], "전체")
+        st.rerun()
 
+
+def page_diag(T):
+    ss = st.session_state
+    s = load_stores()
+    st.markdown("<div class='title'>창업 진단</div>", unsafe_allow_html=True)
+    guide(["어떤 가게를, 어디에, 얼마나 크게 열지 넣어요.",
+           "AI가 <b>3년 안에 문 닫을 확률</b>을 계산해요.",
+           "아래 '더 알아보기'에서 이유와 바꿔볼 수 있는 점을 확인해요."])
+    # 화면을 떠나면 입력칸 값이 지워지므로, 따로 보관한 값으로 되살리기
+    if "d_pending" in ss:
+        set_region("d_", *ss.pop("d_pending"))
+    if "item_kw" not in ss:
+        ss["item_kw"] = ss.get("kw", "")
+    if "d_pyeong" not in ss:
+        ss["d_pyeong"] = ss.get("d_py", 15)
+    if "d_fr" not in ss:
+        ss["d_fr"] = ss.get("d_frv", False)
+
+    kw = st.text_input("어떤 가게인가요?", placeholder="아이템 이름 (예: 베이글)", key="item_kw").strip()
+    sido, sgg_name, dong_name = region_inputs(T, "d_")
+    c1, c2 = st.columns([1, 1], vertical_alignment="bottom")
+    pyeong = c1.number_input("가게 크기 (평)", min_value=3, max_value=300, step=1, key="d_pyeong")
+    fr = c2.toggle("프랜차이즈 가맹점", key="d_fr")
+    ss["kw"], ss["d_py"], ss["d_frv"] = kw, pyeong, fr
+
+    if not kw:
+        say("아이템을 넣어 주세요. 아이템 없이 동네만 보고 싶다면 <b>기회 찾기 → 동네는 정했어요</b>를 써 보세요.")
+        return
+    F = item_facts(kw)
+    if len(F["df"]) == 0:
+        st.markdown(f"<div class='title'>'{kw}'이(가) 들어간 가게를<br>찾지 못했어요</div>", unsafe_allow_html=True)
+        say("가게 이름에 쓰이는 짧은 단어로 다시 찾아보세요. 예: '요거트아이스크림' 대신 '요거트'")
+        return
+
+    area, place, sgg, did = area_of(s, T, sido, sgg_name, dong_name)
+    sig = signals(kw, F, T, sido, sgg_name, sgg, did, place)
+    can_ai = sido != NATION and sgg_name != ALL
+    figs = []
+
+    # 1. 결과 한눈에
+    if can_ai:
+        p, eff = risk_result(kw, sgg[0], did, pyeong * PYEONG, fr)
+        rh, vcol, pct = risk_html(p, eff)
+        title = f"{place}에서 {pyeong}평 {kw}"
+        vtext = f"3년 안에 닫을 확률 {pct:.0f}%"
+        st.markdown(f"<div class='title' style='margin-top:22px'>{title}</div>", unsafe_allow_html=True)
+        st.markdown(rh, unsafe_allow_html=True)
+    else:
+        vcol, vtext = verdict(sig)
+        title = f"{place}에서 {kw}" if sido != NATION else f"전국 {kw}"
+        st.markdown(f"<div class='title' style='margin-top:22px'>{title},<br><span style='color:{vcol}'>{vtext}</span></div>", unsafe_allow_html=True)
+        say("<b>시군구</b>까지 고르면 AI가 3년 안에 문 닫을 확률도 계산해요.")
+
+    # 2. 기본 신호 3가지
+    sec("세 가지 신호")
+    say("AI 확률과 함께 보면 좋은 기본 지표예요. 초록은 좋음, 노랑은 주의, 빨강은 위험이에요.")
+    st.markdown(signal_html(sig), unsafe_allow_html=True)
+    report_sig = {**sig, "AI 예측": (vcol, vtext, f"{pyeong}평 · {'프랜차이즈' if fr else '개인 가게'} 기준")} if can_ai else sig
+
+    # 3. 더 알아보기
+    sec("더 알아보기")
+    say("궁금한 항목을 눌러 펼쳐 보세요.")
+    if can_ai:
+        with st.expander("왜 이 확률이 나왔나요?", expanded=True):
+            f = ai_reason(eff)
+            figs.append(("AI가 본 이유", "각 요인이 3년 안에 닫을 확률을 얼마나 올리거나 내렸는지", f))
+        with st.expander("가게 크기를 바꾸면?"):
+            ai_size(kw, sgg[0], did, pyeong, fr, pct, vcol)
+        with st.expander(f"{sido}의 다른 동네라면?"):
+            ai_regions(T, kw, sido, sgg[0], sgg_name, pyeong, fr, vcol)
+    with st.expander(f"'{kw}' 가게들은 요즘 어때요?"):
+        detail_item(kw, F, T, figs)
+    if sido != NATION:
+        with st.expander(f"{josa(place, '은', '는')} 어떤 동네인가요?"):
+            detail_region(area, place, sgg, sgg_name, T, figs)
+
+    # 4. 다음 행동
+    st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
     a, b = st.columns(2)
-    if a.button("이 조건으로 진단 보기", key="ai_diag", use_container_width=True):
-        set_region("d_", sido, sgg_name, dong_name or "전체")
-        go_to("진단", kw=kw)
-    if b.button("하기 좋은 동네 찾기", key="ai_rec", use_container_width=True):
-        ss.update({"r_kw": kw, "r_mode": "이 아이템, 어디서 하면 좋을까?"})
+    if a.button(f"'{kw}' 하기 좋은 동네 찾기", key="to_rec", use_container_width=True):
+        ss.update({"r_kw": kw, "r_mode": REC_MODES[0]})
         go_to("기회 찾기")
-    st.markdown("<div class='note'>정확도: 2021~2023년에 문 연 가게로 시험했을 때, AI가 위험하다고 본 상위 10%는 실제 54%가 3년 안에 닫았고, 안전하다고 본 하위 10%는 15%만 닫았어요. "
-                "매출·임대료·운영 경험은 공공데이터에 없어 반영하지 못했어요. 확률은 참고용이에요.</div>", unsafe_allow_html=True)
+    html = report_html(title, vcol, vtext, report_sig, figs)
+    b.download_button("진단 리포트 저장", data=html.encode("utf-8"), file_name=f"창업진단_{kw}_{place}.html".replace(" ", "_"),
+                      mime="text/html", key="dl", use_container_width=True, type="primary")
+    st.markdown("<div class='note'>AI 정확도: 2021~2023년에 문 연 가게로 시험했을 때, AI가 위험하다고 본 상위 10%는 실제 54%가 3년 안에 닫았고, "
+                "안전하다고 본 하위 10%는 15%만 닫았어요. 매출·임대료·운영 경험은 공공데이터에 없어 반영하지 못해 참고용이에요. "
+                f"가게 이름에 '{kw}'가 들어간 음식점 기준이라, 기존 가게가 메뉴만 추가한 경우는 포함되지 않아요.</div>", unsafe_allow_html=True)
 
 
 # ── 화면: 추천 ───────────────────────────────────────────
@@ -1106,13 +1113,18 @@ def rec_regions(kw, sido, T):
     return X.sort_values("score", ascending=False), nat, upname, p0
 
 
+REC_MODES = ["아이템은 정했어요 → 동네 추천", "동네는 정했어요 → 아이템 추천"]
+
+
 def page_rec(T):
     st.markdown("<div class='title'>기회 찾기</div>", unsafe_allow_html=True)
-    say("진단이 '위험한지'를 알려준다면, 여기서는 <b>대신 어디서, 무엇을</b> 해볼 만한지 찾아줘요.")
-    modes = ["이 아이템, 어디서 하면 좋을까?", "이 동네에서, 무엇을 하면 좋을까?"]
+    guide(["아이템과 동네 중 <b>이미 정한 쪽</b>을 골라요.",
+           "정하지 않은 쪽을 추천해 드려요. (아이템 → 좋은 동네 Top 5, 동네 → 해볼 만한 아이템)",
+           "마음에 드는 곳은 <b>진단</b> 버튼으로 AI 확률까지 확인해요."])
+    modes = REC_MODES
     if "r_mode" in st.session_state and st.session_state["r_mode"] not in modes:
         del st.session_state["r_mode"]
-    mode = st.radio("무엇을 찾을까요?", modes, key="r_mode", label_visibility="collapsed")
+    mode = st.radio("무엇을 정했나요?", modes, key="r_mode", horizontal=True)
 
     if mode == modes[0]:
         a, b = st.columns([1.3, 1])
@@ -1232,7 +1244,11 @@ def page_rec(T):
 # ── 화면: 지난 유행 ───────────────────────────────────────
 def page_lesson(T):
     M, late, li, meta = T["monthly"], T["late"], T["late_item"], T["meta"].set_index("item")
-    st.markdown("<div class='title'>유행은 비슷한 모양으로<br>반복됐어요</div>", unsafe_allow_html=True)
+    st.markdown("<div class='title'>지난 유행</div>", unsafe_allow_html=True)
+    guide(["이미 끝난 유행 아이템의 가게가 <b>언제 늘고 언제 닫혔는지</b> 봐요.",
+           "유행 정점보다 <b>늦게 연 가게일수록</b> 얼마나 빨리 닫았는지 확인해요.",
+           "지금 뜨는 아이템을 고민 중이라면, 같은 길을 가지 않을지 참고하세요."], title="이 화면에서는")
+    st.markdown("<div class='sec' style='margin-top:6px'>유행은 비슷한 모양으로 반복됐어요</div>", unsafe_allow_html=True)
     say("이미 끝난 유행 4개를, 네이버 검색 관심이 가장 높았던 달(0)을 기준으로 나란히 놓았어요. 초록은 새로 연 가게, 빨강은 문 닫은 가게예요.")
     fads = ["대만카스테라", "흑당", "크로플", "탕후루"]
     fig = make_subplots(rows=2, cols=2, subplot_titles=fads, shared_xaxes=True, vertical_spacing=0.16, horizontal_spacing=0.08)
@@ -1275,16 +1291,17 @@ def main():
     if not gate():
         return
     T = load_tables()
-    pages = ["홈", "AI 예측", "진단", "기회 찾기", "지난 유행"]
+    pages = ["홈", "진단", "기회 찾기", "지난 유행"]
+    label = {"진단": "창업 진단"}
     cur = st.session_state.get("page", "홈")
     if cur not in pages:
         cur = "홈"
     with st.container(key="nav"):
         cols = st.columns(len(pages))
         for c, p in zip(cols, pages):
-            if c.button(p, key=f"nav_{p}", type="primary" if p == cur else "secondary"):
+            if c.button(label.get(p, p), key=f"nav_{p}", type="primary" if p == cur else "secondary"):
                 go_to(p)
-    {"홈": page_home, "AI 예측": page_ai, "진단": page_diag, "기회 찾기": page_rec, "지난 유행": page_lesson}[cur](T)
+    {"홈": page_home, "진단": page_diag, "기회 찾기": page_rec, "지난 유행": page_lesson}[cur](T)
     st.markdown("<div class='note' style='margin-top:36px'>출처: 행정안전부 지방행정 인허가 데이터(일반·휴게음식점), 네이버 데이터랩 검색어 트렌드</div>", unsafe_allow_html=True)
 
 
