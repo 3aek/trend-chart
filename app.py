@@ -103,7 +103,12 @@ div[data-baseweb="select"] > div {{ border-radius: 14px; background: #F2F4F6; bo
 .st-key-ex div.stButton > button {{ font-size: 0.9rem; padding: 0.45rem 0.3rem; border-radius: 999px; }}
 [class*="st-key-row_"] div.stButton > button {{ background: {GREEN_LIGHT}; color: {GREEN}; font-size: 0.88rem; padding: 0.4rem 0.2rem; border-radius: 999px; }}
 [class*="st-key-row_"] div.stButton > button:hover {{ background: #D5F0E4; color: {GREEN}; }}
-div[data-testid="stSegmentedControl"] button, div[data-testid="stButtonGroup"] button {{ border-radius: 999px !important; font-weight: 600; }}
+div[data-testid="stButtonGroup"] {{ margin: 4px 0 10px; }}
+div[data-testid="stButtonGroup"] > div {{ gap: 10px !important; flex-wrap: wrap; }}
+div[data-testid="stButtonGroup"] button {{ border-radius: 999px !important; font-weight: 600; padding: 0.4rem 1rem !important;
+    border: 1px solid #E5E8EB !important; background: white !important; color: #4E5968 !important; margin: 0 !important; }}
+div[data-testid="stButtonGroup"] button[kind*="Active"], div[data-testid="stButtonGroup"] button[data-testid*="Active"] {{
+    background: {GREEN_LIGHT} !important; border-color: {GREEN} !important; color: {GREEN} !important; }}
 
 @media (max-width: 640px) {{
     .block-container {{ padding: 1.6rem 1rem 6.5rem; }}
@@ -1170,23 +1175,23 @@ def page_lesson(T):
     d3 = (win["life"] < 36).mean() * 100 if len(win) and can3 else None
     e1 = (early["life"] < 12).mean() * 100 if len(early) >= 20 else None
 
-    when = "관심 정점인 달" if rel == 0 else (f"관심 정점 {-rel}개월 전" if rel < 0 else f"관심 정점 {rel}개월 뒤")
-    cards([
-        ("시점", when, f"검색 관심은 정점의 {now_search:.0f}%"),
-        ("같은 때 연 가게", f"{len(win):,}곳", "앞뒤 1개월 포함"),
-        ("1년 안에 닫음", f"{d1:.0f}%" if d1 is not None else "-", "아직 1년이 안 지났어요" if d1 is None else (f"3년 안에는 {d3:.0f}%" if d3 is not None else "3년은 아직 안 지났어요")),
-    ])
+    when = "관심이 가장 높던 달" if rel == 0 else (f"관심 정점 {-rel}개월 전" if rel < 0 else f"관심 정점 {rel}개월 뒤")
+    def stat(label, v, warn):
+        if v is None:
+            return f"<div><div class='small'>{label}</div><div style='font-size:16px;font-weight:600;color:{GRAY};line-height:2.3'>아직 안 지났어요</div></div>"
+        txt = f"{v:.0f}%"
+        col = RED if v >= warn else TEXT
+        return f"<div><div class='small'>{label}</div><div style='font-size:30px;font-weight:800;color:{col};line-height:1.25'>{txt}</div></div>"
     if d1 is None:
-        say("이 달에 연 가게는 아직 1년이 지나지 않아 결과를 알 수 없어요.")
+        body = "<div class='say' style='margin:6px 0 0'>이 달에 연 가게는 아직 1년이 지나지 않아 결과를 알 수 없어요.</div>"
     elif len(win) < 10:
-        say(f"이때 문을 연 가게가 {len(win)}곳뿐이라 결과를 믿기 어려워요. 달을 옮겨 보세요.")
+        body = f"<div class='say' style='margin:6px 0 0'>이때 문을 연 가게가 {len(win)}곳뿐이라 결과를 믿기 어려워요. 달을 옮겨 보세요.</div>"
     else:
-        lead = "관심이 커지기 전이라 '뜬다'는 확신은 없던 때예요. " if rel < 0 else ("관심이 가장 높던 달이에요. " if rel == 0 else "이미 관심이 꺾이기 시작한 뒤예요. ")
-        txt = f"이때 열었다면, 함께 연 가게 {len(win):,}곳 중 <b style='color:{RED if d1 >= 20 else TEXT}'>{d1:.0f}%</b>가 1년 안에"
-        txt += f", <b style='color:{RED if d3 >= 50 else TEXT}'>{d3:.0f}%</b>가 3년 안에 문을 닫았어요." if d3 is not None else " 문을 닫았어요."
-        if e1 is not None and rel > 0:
-            txt += f" 정점 1년 전에 연 가게는 1년 안에 {e1:.0f}%만 닫았어요."
-        say(lead + txt)
+        body = (f"<div style='display:flex;gap:36px;margin:8px 0 4px'>{stat('1년 안에 닫음', d1, 20)}{stat('3년 안에 닫음', d3, 50)}</div>"
+                f"<div class='small'>같은 때(앞뒤 1개월) 문 연 가게 {len(win):,}곳 기준"
+                + (f" · 정점 1년 전에 연 가게는 1년 안에 {e1:.0f}%만 닫음" if (e1 is not None and rel > 0) else "") + "</div>")
+    st.markdown(f"<div class='aicard'><div style='font-size:17px;font-weight:700'>{ym_label(m)}, {when}에 열었다면</div>"
+                f"<div class='small'>그때 검색 관심은 정점의 {now_search:.0f}%</div>{body}</div>", unsafe_allow_html=True)
 
     fig = make_subplots(specs=[[{"secondary_y": True}]])
     fig.add_trace(go.Bar(x=g["month"], y=g["open"], name="문 연 가게", marker_color=GREEN_MID), secondary_y=False)
@@ -1200,28 +1205,32 @@ def page_lesson(T):
     fig.add_annotation(x=mx, y=1.04, yref="paper", text="내가 연 달", showarrow=False, font=dict(size=12, color=TEXT))
     fig.update_yaxes(title_text="가게 수", secondary_y=False)
     fig.update_yaxes(title_text="검색 관심 (정점=100)", secondary_y=True, showgrid=False, rangemode="tozero")
-    show(style(fig, 340))
-    st.markdown("<div class='note'>점선 세로줄은 검색 관심이 가장 높았던 달이에요. 매출이 아니라 문을 열고 닫은 기록 기준이에요.</div>", unsafe_allow_html=True)
+    fig = style(fig, 340)
+    fig.update_layout(legend=dict(orientation="h", yanchor="top", y=-0.12, xanchor="left", x=0), margin=dict(t=28, b=10))
+    show(fig)
+    st.markdown("<div class='note'>검은 세로줄은 내가 고른 달, 점선 세로줄은 검색 관심이 가장 높았던 달이에요.</div>", unsafe_allow_html=True)
 
-    sec("유행 7개를 모아 보면, 늦게 연 가게일수록 더 빨리 닫았어요")
-    first, last = late.iloc[0], late.iloc[-1]
-    say(f"관심 정점보다 1년쯤 먼저 연 가게는 1년 안에 <b>{first.dead_pct:.0f}%</b>가 문을 닫았지만, 정점 2년 뒤에 연 가게는 <b>{last.dead_pct:.0f}%</b>가 문을 닫았어요.")
-    short = ["1년 전", "정점 직전", "+1~6개월", "+7~12", "+13~18", "+19~24", "+25~30"]
-    f2 = go.Figure(go.Bar(x=short[: len(late)], y=late["dead_pct"], marker_color=["#C9CED4"] * 2 + [RED] * (len(late) - 2),
-                          text=[f"{v:.0f}%" for v in late["dead_pct"]], textposition="outside", customdata=late["bin"],
-                          hovertemplate="%{customdata}<br>1년 안에 문 닫은 비율 %{y:.1f}%<extra></extra>"))
-    f2.update_yaxes(title_text="1년 안에 문 닫은 비율 (%)", range=[0, late["dead_pct"].max() * 1.25])
-    f2.update_xaxes(title_text="관심 정점 기준 문을 연 시점", tickangle=0)
-    show(style(f2, 300, legend=False))
-    say("마라탕·요거트아이스크림·베이글을 포함한 유행 7개를 각각 같은 비중으로 평균 냈어요.")
+    with st.expander("다른 유행까지 모아 보면?"):
 
-    sec("그런데 대부분은 늦게 열었어요")
-    srt = li.sort_values("post_share", ascending=False)
-    say(f"관심이 정점을 지난 <b>뒤에</b> 문을 연 가게의 비율이에요. 크로플은 <b>{int(li.set_index('item').loc['크로플', 'post_share'])}%</b>가 늦게 들어왔어요. 사람들은 '뜬다'는 걸 확인하고 나서 움직이는데, 그때는 이미 관심이 꺾인 뒤였어요.")
-    f3 = go.Figure(go.Bar(y=srt["item"], x=srt["post_share"], orientation="h", marker_color=GREEN, text=[f"{v:.0f}%" for v in srt["post_share"]], textposition="outside"))
-    f3.update_xaxes(range=[0, 115], ticksuffix="%", title_text="관심 정점 뒤에 문 연 가게 비율")
-    f3.update_yaxes(autorange="reversed")
-    show(style(f3, 300, legend=False))
+        sec("늦게 연 가게일수록 더 빨리 닫았어요")
+        first, last = late.iloc[0], late.iloc[-1]
+        say(f"관심 정점보다 1년쯤 먼저 연 가게는 1년 안에 <b>{first.dead_pct:.0f}%</b>가 문을 닫았지만, 정점 2년 뒤에 연 가게는 <b>{last.dead_pct:.0f}%</b>가 문을 닫았어요.")
+        short = ["1년 전", "정점 직전", "+1~6개월", "+7~12", "+13~18", "+19~24", "+25~30"]
+        f2 = go.Figure(go.Bar(x=short[: len(late)], y=late["dead_pct"], marker_color=["#C9CED4"] * 2 + [RED] * (len(late) - 2),
+                              text=[f"{v:.0f}%" for v in late["dead_pct"]], textposition="outside", customdata=late["bin"],
+                              hovertemplate="%{customdata}<br>1년 안에 문 닫은 비율 %{y:.1f}%<extra></extra>"))
+        f2.update_yaxes(title_text="1년 안에 문 닫은 비율 (%)", range=[0, late["dead_pct"].max() * 1.25])
+        f2.update_xaxes(title_text="관심 정점 기준 문을 연 시점", tickangle=0)
+        show(style(f2, 300, legend=False))
+        say("마라탕·요거트아이스크림·베이글을 포함한 유행 7개를 각각 같은 비중으로 평균 냈어요.")
+
+        sec("그런데 대부분은 늦게 열었어요")
+        srt = li.sort_values("post_share", ascending=False)
+        say(f"관심이 정점을 지난 <b>뒤에</b> 문을 연 가게의 비율이에요. 크로플은 <b>{int(li.set_index('item').loc['크로플', 'post_share'])}%</b>가 늦게 들어왔어요. 사람들은 '뜬다'는 걸 확인하고 나서 움직이는데, 그때는 이미 관심이 꺾인 뒤였어요.")
+        f3 = go.Figure(go.Bar(y=srt["item"], x=srt["post_share"], orientation="h", marker_color=GREEN, text=[f"{v:.0f}%" for v in srt["post_share"]], textposition="outside"))
+        f3.update_xaxes(range=[0, 115], ticksuffix="%", title_text="관심 정점 뒤에 문 연 가게 비율")
+        f3.update_yaxes(autorange="reversed")
+        show(style(f3, 300, legend=False))
 
 
 # ── 메인 ─────────────────────────────────────────────────
