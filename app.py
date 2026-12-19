@@ -625,6 +625,7 @@ def detail_item(kw, F, T, figs):
     if len(cross):
         msg += f" <b>{ym_label(int(cross.iloc[0].ym))}</b>부터는 문 닫는 가게가 여는 가게보다 많아졌어요."
     say(msg)
+    st.markdown("<div class='note'>위쪽 초록 막대는 매달 새로 연 가게, 아래쪽 분홍 막대는 문 닫은 가게 수예요.</div>", unsafe_allow_html=True)
     show(fig)
     figs.append(("언제 열리고, 언제 닫혔을까", msg, fig))
 
@@ -639,6 +640,7 @@ def detail_item(kw, F, T, figs):
         msg2 = (f"네이버 검색 관심이 가장 높았던 때는 <b>{ps.year}년 {ps.month}월</b>, 가게가 가장 많이 생긴 때는 <b>{po.year}년 {po.month}월</b>이에요. "
                 + (f"가게는 관심보다 <b>{lag}개월 늦게</b> 정점을 찍었어요." if lag > 2 else "관심과 가게가 거의 동시에 정점을 찍었어요."))
         say(msg2)
+        st.markdown("<div class='note'>연한 막대는 매달 새로 연 가게 수, 진한 선은 네이버에서 이 아이템을 검색한 정도예요.</div>", unsafe_allow_html=True)
         f2 = make_subplots(specs=[[{"secondary_y": True}]])
         f2.add_trace(go.Bar(x=t["date"], y=t["open"], name="문 연 가게", marker_color=GREEN_LIGHT), secondary_y=False)
         f2.add_trace(go.Scatter(x=m["month"], y=m["search"], name="검색 관심", mode="lines", line=dict(color=GREEN, width=3)), secondary_y=True)
@@ -656,6 +658,7 @@ def detail_item(kw, F, T, figs):
         if a36 is not None:
             msg3 += f" 3년 뒤에는 <b>{a36:.0f}%</b>였어요 (전체 {b36:.0f}%)."
         say(msg3)
+        st.markdown(f"<div class='note'>선은 문 연 가게 중 아직 영업 중인 비율이에요. 초록 선({kw})이 회색 선(음식점 전체)보다 위에 있으면 더 오래 버틴 거예요.</div>", unsafe_allow_html=True)
         f3 = fig_survival([(kw, sv)])
         show(f3)
         figs.append(("문 연 가게는 얼마나 버텼을까", msg3, f3))
@@ -665,11 +668,10 @@ def detail_item(kw, F, T, figs):
     rec = df[df["om"] > ym_shift(END, -12)]
     if len(rec):
         sec("최근 1년, 어디에 많이 생겼을까")
+        say("최근 1년 동안 새로 연 가게가 가장 많은 시군구예요.")
         R = T["regions"].set_index("sgg")
         top = rec.groupby("sgg").size().sort_values(ascending=False).head(5)
         st.markdown("".join(chip(f"{R.loc[i, '시도'][:2]} {R.loc[i, '시군구']} {n}곳", GREEN) for i, n in top.items()), unsafe_allow_html=True)
-    if stage in ("포화", "정리"):
-        st.markdown("<div class='card' style='margin-top:18px'><b>지난 유행에서 배운 점</b><br><span class='small'>과거 유행 7개에서, 사람들의 관심이 정점을 지난 뒤에 연 가게일수록 1년 안에 더 많이 문을 닫았어요. '지난 유행' 탭에서 자세히 볼 수 있어요.</span></div>", unsafe_allow_html=True)
 
 
 # ── 상세: 동네 ───────────────────────────────────────────
@@ -682,17 +684,6 @@ def name_words(names):
     for n in names:
         c.update({w for w in re.findall(r"[가-힣]{2,}", str(n)) if not w.endswith("점") or len(w) <= 2})
     return c
-
-
-def dead3(df):
-    life = np.where(df["cm"] > 0, (df["cm"] // 100 - df["om"] // 100) * 12 + (df["cm"] % 100 - df["om"] % 100), 999)
-    return pd.Series(life < 36, index=df.index).groupby(df["u"]).agg(["mean", "size"])
-
-
-@st.cache_data(show_spinner=False)
-def national_dead3():
-    s = load_stores()
-    return dead3(s[(s["om"] >= 201501) & (s["om"] <= 202112)])
 
 
 @st.cache_data(show_spinner=False)
@@ -735,6 +726,7 @@ def detail_region(area, place, sgg, sgg_name, T, figs):
         msg = f"최근 1년 동안 가장 많이 늘어난 업종은 <b>{best.업종}</b>(+{best.net}곳)"
         msg += f", 가장 많이 줄어든 업종은 <b>{worst.업종}</b>({worst.net}곳)이에요." if worst.net < 0 else "이고, 줄어든 업종은 없어요."
         say(msg)
+        st.markdown("<div class='note'>가운데 선을 기준으로 오른쪽 초록은 최근 1년 문 연 가게, 왼쪽 분홍은 문 닫은 가게 수예요.</div>", unsafe_allow_html=True)
         f = go.Figure()
         f.add_trace(go.Bar(y=ug["업종"], x=-ug["close"], orientation="h", name="문 닫은 곳", marker_color="#F7A7AE", customdata=ug["close"],
                            hovertemplate="%{y}<br>문 닫은 곳 %{customdata}곳<extra></extra>"))
@@ -755,30 +747,6 @@ def detail_region(area, place, sgg, sgg_name, T, figs):
         st.markdown("".join(f"<span class='word'>{w}<span>{n}곳</span></span>" for w, n, _ in picked), unsafe_allow_html=True)
     else:
         say("최근 1년 새로 생긴 가게 이름에서 눈에 띄게 늘어난 단어가 없어요.")
-
-    sec("이 동네에서 오래 버티는 업종")
-    loc = s[(s["sgg"].isin(sgg)) & (s["om"] >= 201501) & (s["om"] <= 202112)]
-    L = dead3(loc)
-    L = L[L["size"] >= 20].join(national_dead3()["mean"].rename("nat")).join(U.set_index("u"))
-    L = L[L["업종"] != "기타 음식점"]
-    if len(L):
-        L["diff"] = (L["mean"] - L["nat"]) * 100
-        good, bad = L.sort_values("diff").head(2), L.sort_values("diff").tail(2)
-        msg = f"2015~2021년에 문 연 가게 기준으로, 전국보다 덜 닫은 업종은 <b>{', '.join(good['업종'])}</b>, 더 많이 닫은 업종은 <b>{josa(', '.join(bad['업종'][::-1]))}</b>"
-        say(msg)
-        L = L.sort_values("mean")
-        f4 = go.Figure()
-        for _, r in L.iterrows():
-            f4.add_trace(go.Scatter(x=[r.nat * 100, r["mean"] * 100], y=[r.업종, r.업종], mode="lines", line=dict(color=LINE, width=3), showlegend=False, hoverinfo="skip"))
-        f4.add_trace(go.Scatter(x=L["nat"] * 100, y=L["업종"], mode="markers", name="전국", marker=dict(color="#C9CED4", size=12)))
-        f4.add_trace(go.Scatter(x=L["mean"] * 100, y=L["업종"], mode="markers", name=place, marker=dict(color=GREEN, size=13)))
-        f4.update_xaxes(title_text="3년 안에 문 닫은 비율 (%) · 왼쪽일수록 오래 버팀", ticksuffix="%")
-        f4 = style(f4, max(260, 30 * len(L) + 90))
-        show(f4)
-        figs.append(("이 동네에서 오래 버티는 업종", msg, f4))
-    else:
-        say("업종별로 비교할 만큼 기록이 많지 않아요.")
-
 
 # ── 리포트 ───────────────────────────────────────────────
 def report_html(title, vcol, vtext, sig, figs):
@@ -886,10 +854,6 @@ def set_region(prefix, sido, sgg_name, dong_name="전체"):
                f"{prefix}w_sido": sido, f"{prefix}w_sgg": sgg_name, f"{prefix}w_dong": dong_name})
 
 
-def risk_matrix(kw, sggs, area_m2, franchise):
-    return np.vstack([risk_features(kw, g, None, area_m2, franchise)[0] for g in sggs])
-
-
 def ai_reason(eff):
     E = pd.Series(eff).sort_values() * 100
     say("각 요인을 '보통 가게' 수준으로 바꿨을 때 확률이 얼마나 달라지는지예요. <b>빨강은 확률을 올린 요인</b>, <b>초록은 내린 요인</b>이에요.")
@@ -925,40 +889,12 @@ def ai_size(kw, sgg, did, pyeong, fr, pct, col):
     show(style(f, 320))
 
 
-def ai_regions(T, kw, sido, sgg, sgg_name, pyeong, fr, col):
-    R = T["regions"]
-    A = area_base()[0]
-    others = R[(R["시도"] == sido) & (R["sgg"].map(A["rest"]).fillna(0) >= 300)]
-    sggs = [sgg] + [g for g in others["sgg"] if g != sgg]
-    if len(sggs) < 3:
-        say("같은 시도 안에 비교할 시군구가 적어요.")
-        return
-    Pr = risk_predict(risk_matrix(kw, sggs, pyeong * PYEONG, fr)) * 100
-    D = pd.DataFrame({"sgg": sggs, "p": Pr}).merge(R, on="sgg").sort_values("p")
-    here = float(D.loc[D["sgg"] == sgg, "p"].iloc[0])
-    rank = int((D["p"] < here).sum()) + 1
-    rank_txt = "가장 낮아요" if rank == 1 else f"{rank}번째로 낮아요"
-    say(f"같은 {pyeong}평 {josa(kw, '이라도', '라도')} 동네에 따라 확률이 달라져요. {sido} {len(D)}곳 중 {josa(sgg_name, '은', '는')} <b>{rank_txt}</b>.")
-    show_df = pd.concat([D.head(5), D[D["sgg"] == sgg]]).drop_duplicates("sgg").sort_values("p", ascending=False)
-    f = go.Figure(go.Bar(x=show_df["p"], y=show_df["시군구"], orientation="h",
-                         marker_color=[col if g == sgg else GREEN_MID for g in show_df["sgg"]],
-                         text=[f"{v:.0f}%" for v in show_df["p"]], textposition="outside", hovertemplate="%{y}: %{x:.0f}%<extra></extra>"))
-    f.update_xaxes(title_text="3년 안에 닫을 확률 (%)", ticksuffix="%")
-    show(style(f, max(240, 34 * len(show_df) + 80), legend=False))
-    best = D.iloc[0]
-    if best["sgg"] != sgg and st.button(f"가장 낮은 {best['시군구']}(으)로 바꿔 보기", key="ai_best"):
-        st.session_state["d_pending"] = (sido, best["시군구"], "전체")
-        st.rerun()
-
-
 def page_diag(T):
     ss = st.session_state
     s = load_stores()
     st.markdown("<div class='title'>창업 진단</div>", unsafe_allow_html=True)
     guide("어떤 가게를 어디에 열지 넣으면, AI가 3년 안에 문 닫을 확률과 그 이유를 알려줘요.")
     # 화면을 떠나면 입력칸 값이 지워지므로, 따로 보관한 값으로 되살리기
-    if "d_pending" in ss:
-        set_region("d_", *ss.pop("d_pending"))
     if "item_kw" not in ss:
         ss["item_kw"] = ss.get("kw", "")
     if "d_pyeong" not in ss:
@@ -1004,6 +940,9 @@ def page_diag(T):
     # 2. 기본 신호 3가지
     sec("세 가지 신호")
     st.markdown(signal_html(sig), unsafe_allow_html=True)
+    st.markdown(f"<div class='note'>{chip('좋음', GREEN)}{chip('주의', AMBER)}{chip('위험', RED)}</div>", unsafe_allow_html=True)
+    if st.button("시점이 왜 중요한지, 지난 유행에서 확인하기", key="to_lesson"):
+        go_to("지난 유행")
     report_sig = {**sig, "AI 예측": (vcol, vtext, f"{pyeong}평 · {'프랜차이즈' if fr else '개인 가게'} 기준")} if can_ai else sig
 
     # 3. 더 알아보기
@@ -1014,8 +953,6 @@ def page_diag(T):
             figs.append(("AI가 본 이유", "각 요인이 3년 안에 닫을 확률을 얼마나 올리거나 내렸는지", f))
         with st.expander("가게 크기를 바꾸면?"):
             ai_size(kw, sgg[0], did, pyeong, fr, pct, vcol)
-        with st.expander(f"{sido}의 다른 동네라면?"):
-            ai_regions(T, kw, sido, sgg[0], sgg_name, pyeong, fr, vcol)
     with st.expander(f"'{kw}' 가게들은 요즘 어때요?"):
         detail_item(kw, F, T, figs)
     if sido != NATION:
@@ -1128,20 +1065,6 @@ def page_rec(T):
                     set_region("d_", r["시도"], r["시군구"])
                     go_to("진단", kw=kw)
 
-        sec("한눈에 보기")
-        say("오른쪽 위로 갈수록 좋아요. 가로는 '가게가 적은 정도', 세로는 '오래 버티는 정도'예요. 초록 점이 추천 Top 5예요.")
-        top = X.head(5).index
-        fig = go.Figure()
-        rest = X.drop(index=top)
-        fig.add_trace(go.Scatter(x=1 / rest["supply"], y=rest["alive"], mode="markers", name="다른 시군구",
-                                 marker=dict(color="#D1D6DB", size=8), text=rest["시군구"], hovertemplate="%{text}<extra></extra>"))
-        tp = X.loc[top]
-        fig.add_trace(go.Scatter(x=1 / tp["supply"], y=tp["alive"], mode="markers+text", name="추천", text=tp["시군구"],
-                                 textposition="top center", marker=dict(color=GREEN, size=13), hovertemplate="%{text}<extra></extra>"))
-        fig.update_xaxes(title_text="가게가 적은 정도 (오른쪽일수록 적음)", type="log", showticklabels=False)
-        fig.update_yaxes(title_text="같은 업종 3년 생존율 (%)")
-        show(style(fig, 360))
-
         worst = X.sort_values("score").head(3)
         sec("조심할 동네")
         say("반대로 이미 가게가 많고, 오래 버티기 어려웠던 곳이에요.")
@@ -1212,26 +1135,75 @@ def page_rec(T):
 
 
 # ── 화면: 지난 유행 ───────────────────────────────────────
+FADS = {"탕후루": "탕후루", "크로플": "크로플", "대만카스테라": "카스테라", "마라탕": "마라", "요거트아이스크림": "요거트"}
+
+
 def page_lesson(T):
     M, late, li, meta = T["monthly"], T["late"], T["late_item"], T["meta"].set_index("item")
-    st.markdown("<div class='title'>유행은 비슷한 모양으로<br>반복됐어요</div>", unsafe_allow_html=True)
-    say("이미 끝난 유행 4개를, 네이버 검색 관심이 가장 높았던 달(0)을 기준으로 나란히 놓았어요. 초록은 새로 연 가게, 빨강은 문 닫은 가게예요.")
-    fads = ["대만카스테라", "흑당", "크로플", "탕후루"]
-    fig = make_subplots(rows=2, cols=2, subplot_titles=fads, shared_xaxes=True, vertical_spacing=0.16, horizontal_spacing=0.08)
-    for i, f in enumerate(fads):
-        g = M[M["item"] == f].copy()
-        pk = pd.Timestamp(meta.loc[f, "search_peak"] + "-01")
-        g["rel"] = (g["month"].dt.year - pk.year) * 12 + g["month"].dt.month - pk.month
-        g = g[(g["rel"] >= -12) & (g["rel"] <= 36)]
-        r, c = i // 2 + 1, i % 2 + 1
-        fig.add_trace(go.Bar(x=g["rel"], y=g["open"], marker_color=GREEN_MID, name="문 연 가게", showlegend=i == 0), row=r, col=c)
-        fig.add_trace(go.Scatter(x=g["rel"], y=g["close"], mode="lines", line=dict(color=RED, width=2), name="문 닫은 가게", showlegend=i == 0), row=r, col=c)
-        fig.add_vline(x=0, line_dash="dot", line_color=GRAY, row=r, col=c)
-    fig.update_xaxes(title_text="관심 정점 기준 개월", row=2)
-    show(style(fig, 480))
-    say("네 유행 모두 <b>가게가 관심 정점과 같은 때나 그보다 늦게 몰렸고</b>, 그 뒤 1~2년 안에 문 닫는 가게가 빠르게 늘었어요.")
+    ss = st.session_state
+    st.markdown("<div class='title'>그때 열었다면,<br>어땠을까요?</div>", unsafe_allow_html=True)
+    guide("이미 끝난 유행을 하나 고르고, 내가 가게를 연 달을 움직여 보세요. 그 달에 실제로 문 연 가게들이 어떻게 됐는지 보여줘요.")
+    item = st.segmented_control("유행", list(FADS), default="탕후루", key="l_item", label_visibility="collapsed") or "탕후루"
+    pk = int(meta.loc[item, "search_peak"].replace("-", ""))
+    g = M[M["item"] == item].copy()
+    g["ym"] = g["month"].dt.year * 100 + g["month"].dt.month
+    g = g[(g["ym"] >= ym_shift(pk, -18)) & (g["ym"] <= min(ym_shift(pk, 42), END))]
+    opts = g["ym"].tolist()
+    if ss.get("l_item_prev") != item or ss.get("l_month") not in opts:  # 유행을 바꾸면 관심 정점 달부터 시작
+        ss["l_month"] = pk if pk in opts else opts[len(opts) // 2]
+        ss["l_item_prev"] = item
+    m = st.select_slider("가게를 연 달", options=opts, format_func=ym_label, key="l_month")
 
-    sec("늦게 연 가게일수록 더 빨리 닫았어요")
+    # 그 달 앞뒤 1개월에 연 가게들의 결과
+    s = load_stores()
+    df = s.iloc[find(FADS[item])]
+    life = np.where(df["cm"] > 0, [months_between(o, c) if c > 0 else 0 for o, c in zip(df["om"], df["cm"])], 999)
+    df = df.assign(life=life)
+    win = df[(df["om"] >= ym_shift(m, -1)) & (df["om"] <= ym_shift(m, 1))]
+    early = df[(df["om"] >= ym_shift(pk, -12)) & (df["om"] <= ym_shift(pk, -1))]
+    rel = months_between(pk, m)
+    peak_search = float(g.loc[g["ym"] == pk, "search"].iloc[0]) if (g["ym"] == pk).any() else g["search"].max()
+    now_search = float(g.loc[g["ym"] == m, "search"].iloc[0]) / peak_search * 100 if peak_search else 0
+    can1 = months_between(ym_shift(m, 1), END) >= 12
+    can3 = months_between(ym_shift(m, 1), END) >= 36
+    d1 = (win["life"] < 12).mean() * 100 if len(win) and can1 else None
+    d3 = (win["life"] < 36).mean() * 100 if len(win) and can3 else None
+    e1 = (early["life"] < 12).mean() * 100 if len(early) >= 20 else None
+
+    when = "관심 정점인 달" if rel == 0 else (f"관심 정점 {-rel}개월 전" if rel < 0 else f"관심 정점 {rel}개월 뒤")
+    cards([
+        ("시점", when, f"검색 관심은 정점의 {now_search:.0f}%"),
+        ("같은 때 연 가게", f"{len(win):,}곳", "앞뒤 1개월 포함"),
+        ("1년 안에 닫음", f"{d1:.0f}%" if d1 is not None else "-", "아직 1년이 안 지났어요" if d1 is None else (f"3년 안에는 {d3:.0f}%" if d3 is not None else "3년은 아직 안 지났어요")),
+    ])
+    if d1 is None:
+        say("이 달에 연 가게는 아직 1년이 지나지 않아 결과를 알 수 없어요.")
+    elif len(win) < 10:
+        say(f"이때 문을 연 가게가 {len(win)}곳뿐이라 결과를 믿기 어려워요. 달을 옮겨 보세요.")
+    else:
+        lead = "관심이 커지기 전이라 '뜬다'는 확신은 없던 때예요. " if rel < 0 else ("관심이 가장 높던 달이에요. " if rel == 0 else "이미 관심이 꺾이기 시작한 뒤예요. ")
+        txt = f"이때 열었다면, 함께 연 가게 {len(win):,}곳 중 <b style='color:{RED if d1 >= 20 else TEXT}'>{d1:.0f}%</b>가 1년 안에"
+        txt += f", <b style='color:{RED if d3 >= 50 else TEXT}'>{d3:.0f}%</b>가 3년 안에 문을 닫았어요." if d3 is not None else " 문을 닫았어요."
+        if e1 is not None and rel > 0:
+            txt += f" 정점 1년 전에 연 가게는 1년 안에 {e1:.0f}%만 닫았어요."
+        say(lead + txt)
+
+    fig = make_subplots(specs=[[{"secondary_y": True}]])
+    fig.add_trace(go.Bar(x=g["month"], y=g["open"], name="문 연 가게", marker_color=GREEN_MID), secondary_y=False)
+    fig.add_trace(go.Scatter(x=g["month"], y=g["close"], name="문 닫은 가게", mode="lines", line=dict(color=RED, width=2)), secondary_y=False)
+    fig.add_trace(go.Scatter(x=g["month"], y=g["search"] / peak_search * 100, name="검색 관심", mode="lines",
+                             line=dict(color="#B0B8C1", width=2, dash="dot")), secondary_y=True)
+    mx = pd.Timestamp(year=m // 100, month=m % 100, day=1)
+    px_ = pd.Timestamp(year=pk // 100, month=pk % 100, day=1)
+    fig.add_vline(x=px_, line_dash="dot", line_color=GRAY)
+    fig.add_vline(x=mx, line_color=TEXT, line_width=2)
+    fig.add_annotation(x=mx, y=1.04, yref="paper", text="내가 연 달", showarrow=False, font=dict(size=12, color=TEXT))
+    fig.update_yaxes(title_text="가게 수", secondary_y=False)
+    fig.update_yaxes(title_text="검색 관심 (정점=100)", secondary_y=True, showgrid=False, rangemode="tozero")
+    show(style(fig, 340))
+    st.markdown("<div class='note'>점선 세로줄은 검색 관심이 가장 높았던 달이에요. 매출이 아니라 문을 열고 닫은 기록 기준이에요.</div>", unsafe_allow_html=True)
+
+    sec("유행 7개를 모아 보면, 늦게 연 가게일수록 더 빨리 닫았어요")
     first, last = late.iloc[0], late.iloc[-1]
     say(f"관심 정점보다 1년쯤 먼저 연 가게는 1년 안에 <b>{first.dead_pct:.0f}%</b>가 문을 닫았지만, 정점 2년 뒤에 연 가게는 <b>{last.dead_pct:.0f}%</b>가 문을 닫았어요.")
     short = ["1년 전", "정점 직전", "+1~6개월", "+7~12", "+13~18", "+19~24", "+25~30"]
