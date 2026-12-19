@@ -875,8 +875,9 @@ def ai_reason(eff):
     E = pd.Series(eff).sort_values() * 100
     say("각 요인을 '보통 가게' 수준으로 바꿨을 때 확률이 얼마나 달라지는지예요. <b>빨강은 확률을 올린 요인</b>, <b>초록은 내린 요인</b>이에요.")
     f = go.Figure(go.Bar(x=E.values, y=E.index, orientation="h", marker_color=[RED if v > 0 else GREEN for v in E.values],
-                         text=[f"{v:+.0f}%p" for v in E.values], textposition="outside", hovertemplate="%{y}: %{x:+.1f}%p<extra></extra>"))
-    f.update_xaxes(title_text="확률 변화 (%p)", zeroline=True, zerolinecolor="#B0B8C1")
+                         text=[f"{v:+.0f}%p" for v in E.values], textposition="outside", cliponaxis=False, hovertemplate="%{y}: %{x:+.1f}%p<extra></extra>"))
+    pad = max(abs(E.min()), abs(E.max())) * 0.3 + 1
+    f.update_xaxes(title_text="확률 변화 (%p)", zeroline=True, zerolinecolor="#B0B8C1", range=[min(E.min(), 0) - pad, max(E.max(), 0) + pad])
     f = style(f, 300, legend=False)
     show(f)
     return f
