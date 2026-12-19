@@ -90,17 +90,7 @@ div[data-baseweb="select"] > div {{ border-radius: 14px; background: #F2F4F6; bo
 .word span {{ color: {GRAY}; font-weight: 500; font-size: 0.85rem; margin-left: 4px; }}
 
 /* 화면 안내 */
-.guide {{ background: {GREEN_LIGHT}; border-radius: 18px; padding: 14px 18px; margin: 4px 0 18px; }}
-.guide .gt {{ font-size: 0.85rem; font-weight: 700; color: {GREEN}; margin-bottom: 6px; }}
-.guide ol {{ margin: 0; padding-left: 1.2rem; }}
-.guide li {{ font-size: 0.92rem; color: #333D4B; line-height: 1.6; }}
-[class*="st-key-menu"] {{ background: #F9FAFB; border-radius: 20px; padding: 16px 18px 14px; margin-bottom: 4px; }}
-.mtop {{ display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }}
-.mnum {{ width: 26px; height: 26px; border-radius: 50%; background: {GREEN}; color: white; font-weight: 700; font-size: 0.85rem;
-         display: flex; align-items: center; justify-content: center; flex: none; }}
-.mname {{ font-size: 1.12rem; font-weight: 700; }}
-.mq {{ font-size: 1rem; font-weight: 600; color: {GREEN}; margin: 2px 0 4px; }}
-.md {{ font-size: 0.9rem; color: #4E5968; line-height: 1.5; margin-bottom: 8px; }}
+.guide {{ font-size: 0.98rem; color: #6B7684; line-height: 1.6; margin: 2px 0 18px; }}
 .aicard {{ border-radius: 22px; padding: 18px 22px; margin: 10px 0 8px; border: 1px solid #EEF0F2; }}
 
 /* 탭 */
@@ -156,9 +146,8 @@ def say(text):
     st.markdown(f"<div class='say'>{text}</div>", unsafe_allow_html=True)
 
 
-def guide(steps, title="이 화면에서는"):
-    items = "".join(f"<li>{x}</li>" for x in steps)
-    st.markdown(f"<div class='guide'><div class='gt'>{title}</div><ol>{items}</ol></div>", unsafe_allow_html=True)
+def guide(text):
+    st.markdown(f"<div class='guide'>{text}</div>", unsafe_allow_html=True)
 
 
 def sec(text):
@@ -812,16 +801,6 @@ td{{border-bottom:1px solid #EEF0F2;vertical-align:top}} .note{{color:#8B95A1;fo
 
 
 # ── 화면: 홈 ─────────────────────────────────────────────
-MENU = [
-    ("진단", "창업 진단", "이 아이템, 이 동네에서 3년 버틸까?",
-     "AI가 3년 안에 문 닫을 확률을 계산하고, 그 이유와 바꿔볼 수 있는 점(가게 크기·동네)을 보여줘요."),
-    ("기회 찾기", "기회 찾기", "그럼 어디서, 무엇을 하면 좋을까?",
-     "아이템을 정했다면 좋은 동네를, 동네를 정했다면 해볼 만한 아이템을 추천해요."),
-    ("지난 유행", "지난 유행", "유행 가게들은 어떻게 사라졌을까?",
-     "대만카스테라·흑당·크로플·탕후루 가게가 언제 늘고 언제 닫혔는지 보여줘요."),
-]
-
-
 def page_home(T):
     st.markdown("<div class='title'>가게를 열기 전에,<br>데이터로 먼저 확인해 보세요</div>", unsafe_allow_html=True)
     st.markdown("<div class='lead'>전국 음식점 약 130만 곳이 문을 열고 닫은 기록으로 만든 창업 도우미예요. 생각 중인 아이템을 넣어 보세요.</div>", unsafe_allow_html=True)
@@ -834,15 +813,6 @@ def page_home(T):
             if c.button(ex, key=f"ex_{ex}"):
                 go_to("진단", kw=ex)
 
-    sec("이런 걸 할 수 있어요")
-    for i, (page, name, q, d) in enumerate(MENU):
-        with st.container(key=f"menu{i}"):
-            st.markdown(f"<div class='mtop'><div class='mnum'>{i + 1}</div><div class='mname'>{name}</div></div>"
-                        f"<div class='mq'>{q}</div><div class='md'>{d}</div>", unsafe_allow_html=True)
-            if st.button(f"{name} 열기", key=f"menu_go{i}", type="primary" if i == 0 else "secondary"):
-                go_to(page)
-
-    sec("요즘 흐름")
     tr = T["trending"].copy()
     tr["spark"] = tr["spark"].map(json.loads)
 
@@ -860,9 +830,9 @@ def page_home(T):
                 if b.button("보기", key=f"v_{key}{i}"):
                     go_to("진단", kw=r.keyword)
 
-    rows(tr[(tr.growth > 20) & (tr.open_12m >= 30)].head(5), "빠르게 늘어나는 가게",
+    rows(tr[(tr.growth > 20) & (tr.open_12m >= 30)].head(5), "요즘 빠르게 늘어나는 가게",
          "최근 1년 새로 연 가게 수가 작년보다 크게 늘어난 아이템이에요. 그래프는 최근 2년간 매달 새로 연 가게 수예요.", GREEN, "up")
-    rows(tr[tr.growth < -15].sort_values("growth").head(5), "줄어드는 가게",
+    rows(tr[tr.growth < -15].sort_values("growth").head(5), "요즘 줄어드는 가게",
          "작년보다 새로 여는 가게가 눈에 띄게 줄어든 아이템이에요.", BLUE, "dn")
     hot = tr[(tr.closed_pct_24m >= 15) & (tr.open_12m >= 30)].sort_values("closed_pct_24m", ascending=False).head(5)
     sec("벌써 많이 닫히고 있는 가게")
@@ -977,9 +947,7 @@ def page_diag(T):
     ss = st.session_state
     s = load_stores()
     st.markdown("<div class='title'>창업 진단</div>", unsafe_allow_html=True)
-    guide(["어떤 가게를, 어디에, 얼마나 크게 열지 넣어요.",
-           "AI가 <b>3년 안에 문 닫을 확률</b>을 계산해요.",
-           "아래 '더 알아보기'에서 이유와 바꿔볼 수 있는 점을 확인해요."])
+    guide("어떤 가게를 어디에 열지 넣으면, AI가 3년 안에 문 닫을 확률과 그 이유를 알려줘요.")
     # 화면을 떠나면 입력칸 값이 지워지므로, 따로 보관한 값으로 되살리기
     if "d_pending" in ss:
         set_region("d_", *ss.pop("d_pending"))
@@ -1027,13 +995,11 @@ def page_diag(T):
 
     # 2. 기본 신호 3가지
     sec("세 가지 신호")
-    say("AI 확률과 함께 보면 좋은 기본 지표예요. 초록은 좋음, 노랑은 주의, 빨강은 위험이에요.")
     st.markdown(signal_html(sig), unsafe_allow_html=True)
     report_sig = {**sig, "AI 예측": (vcol, vtext, f"{pyeong}평 · {'프랜차이즈' if fr else '개인 가게'} 기준")} if can_ai else sig
 
     # 3. 더 알아보기
     sec("더 알아보기")
-    say("궁금한 항목을 눌러 펼쳐 보세요.")
     if can_ai:
         with st.expander("왜 이 확률이 나왔나요?", expanded=True):
             f = ai_reason(eff)
@@ -1057,9 +1023,7 @@ def page_diag(T):
     html = report_html(title, vcol, vtext, report_sig, figs)
     b.download_button("진단 리포트 저장", data=html.encode("utf-8"), file_name=f"창업진단_{kw}_{place}.html".replace(" ", "_"),
                       mime="text/html", key="dl", use_container_width=True, type="primary")
-    st.markdown("<div class='note'>AI 정확도: 2021~2023년에 문 연 가게로 시험했을 때, AI가 위험하다고 본 상위 10%는 실제 54%가 3년 안에 닫았고, "
-                "안전하다고 본 하위 10%는 15%만 닫았어요. 매출·임대료·운영 경험은 공공데이터에 없어 반영하지 못해 참고용이에요. "
-                f"가게 이름에 '{kw}'가 들어간 음식점 기준이라, 기존 가게가 메뉴만 추가한 경우는 포함되지 않아요.</div>", unsafe_allow_html=True)
+    st.markdown("<div class='note'>AI는 2015~2023년에 문 연 가게 약 78만 곳으로 학습했어요. 매출·임대료는 반영하지 못해 참고용이에요.</div>", unsafe_allow_html=True)
 
 
 # ── 화면: 추천 ───────────────────────────────────────────
@@ -1118,9 +1082,7 @@ REC_MODES = ["아이템은 정했어요 → 동네 추천", "동네는 정했어
 
 def page_rec(T):
     st.markdown("<div class='title'>기회 찾기</div>", unsafe_allow_html=True)
-    guide(["아이템과 동네 중 <b>이미 정한 쪽</b>을 골라요.",
-           "정하지 않은 쪽을 추천해 드려요. (아이템 → 좋은 동네 Top 5, 동네 → 해볼 만한 아이템)",
-           "마음에 드는 곳은 <b>진단</b> 버튼으로 AI 확률까지 확인해요."])
+    guide("아이템이나 동네 중 정한 쪽을 고르면, 나머지를 추천해 드려요.")
     modes = REC_MODES
     if "r_mode" in st.session_state and st.session_state["r_mode"] not in modes:
         del st.session_state["r_mode"]
@@ -1244,11 +1206,7 @@ def page_rec(T):
 # ── 화면: 지난 유행 ───────────────────────────────────────
 def page_lesson(T):
     M, late, li, meta = T["monthly"], T["late"], T["late_item"], T["meta"].set_index("item")
-    st.markdown("<div class='title'>지난 유행</div>", unsafe_allow_html=True)
-    guide(["이미 끝난 유행 아이템의 가게가 <b>언제 늘고 언제 닫혔는지</b> 봐요.",
-           "유행 정점보다 <b>늦게 연 가게일수록</b> 얼마나 빨리 닫았는지 확인해요.",
-           "지금 뜨는 아이템을 고민 중이라면, 같은 길을 가지 않을지 참고하세요."], title="이 화면에서는")
-    st.markdown("<div class='sec' style='margin-top:6px'>유행은 비슷한 모양으로 반복됐어요</div>", unsafe_allow_html=True)
+    st.markdown("<div class='title'>유행은 비슷한 모양으로<br>반복됐어요</div>", unsafe_allow_html=True)
     say("이미 끝난 유행 4개를, 네이버 검색 관심이 가장 높았던 달(0)을 기준으로 나란히 놓았어요. 초록은 새로 연 가게, 빨강은 문 닫은 가게예요.")
     fads = ["대만카스테라", "흑당", "크로플", "탕후루"]
     fig = make_subplots(rows=2, cols=2, subplot_titles=fads, shared_xaxes=True, vertical_spacing=0.16, horizontal_spacing=0.08)
