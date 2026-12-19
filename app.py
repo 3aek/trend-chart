@@ -33,7 +33,11 @@ STAGE_TEXT = {
 # 검색 관심 데이터가 있는 아이템 (네이버 데이터랩에서 미리 받음)
 SEARCH_ALIAS = {"마라탕": "마라탕", "탕후루": "탕후루", "크로플": "크로플", "카스테라": "대만카스테라", "대만카스테라": "대만카스테라",
                 "흑당": "흑당", "요거트": "요거트아이스크림", "요아정": "요거트아이스크림", "요거트아이스크림": "요거트아이스크림",
-                "베이글": "베이글", "모찌": "과일모찌", "찹쌀떡": "과일모찌", "과일모찌": "과일모찌"}
+                "베이글": "베이글", "모찌": "과일모찌", "찹쌀떡": "과일모찌", "과일모찌": "과일모찌",
+                "과일찹쌀떡": "과일모찌", "과일 찹쌀떡": "과일모찌"}
+SHOW_NAME = {"모찌": "과일 찹쌀떡"}
+# 같은 아이템을 가게들이 다른 이름으로 부르는 경우: 입력한 말 → 가게 이름에서 찾을 단어들
+SYNONYMS = {"과일찹쌀떡": ["모찌", "찹쌀떡"], "과일 찹쌀떡": ["모찌", "찹쌀떡"]}
 
 # ── 스타일 ───────────────────────────────────────────────
 st.markdown(
@@ -209,15 +213,21 @@ def load_tables():
     rd = lambda n: pd.read_csv(DATA / n, encoding="utf-8-sig")
     m = rd("items_monthly.csv")
     m["month"] = pd.to_datetime(m["month"])
-    return dict(regions=rd("regions.csv"), dongs=rd("dongs.csv"), upjong=rd("upjong.csv"), trending=rd("trending.csv"),
-                monthly=m, meta=rd("items_meta.csv"), late=rd("late_curve.csv"), late_item=rd("late_by_item.csv"),
-                kw=rd("kw_stats.csv"), kw_sgg=rd("kw_sgg.csv"))
+    T = dict(regions=rd("regions.csv"), dongs=rd("dongs.csv"), upjong=rd("upjong.csv"), trending=rd("trending.csv"),
+             monthly=m, meta=rd("items_meta.csv"), late=rd("late_curve.csv"), late_item=rd("late_by_item.csv"),
+             kw=rd("kw_stats.csv"), kw_sgg=rd("kw_sgg.csv"))
+    for k in ("trending", "kw", "kw_sgg"):  # 화면에는 우리말 이름으로
+        T[k]["keyword"] = T[k]["keyword"].replace(SHOW_NAME)
+    return T
 
 
 @st.cache_data(show_spinner=False)
 def find(kw):
     s = load_stores()
-    return np.flatnonzero(s["name"].str.contains(kw, case=False, regex=False).to_numpy())
+    hit = np.zeros(len(s), bool)
+    for w in SYNONYMS.get(kw, [kw]):
+        hit |= s["name"].str.contains(w, case=False, regex=False).to_numpy()
+    return np.flatnonzero(hit)
 
 
 def survival(df):
@@ -615,6 +625,8 @@ def fig_survival(curves):
 # ── 상세: 아이템 ─────────────────────────────────────────
 def detail_item(kw, F, T, figs):
     df = F["df"]
+    if kw in SYNONYMS:
+        st.markdown(f"<div class='note'>가게 이름에 {' 또는 '.join(f"'{w}'" for w in SYNONYMS[kw])}이 들어간 가게를 함께 봤어요.</div>", unsafe_allow_html=True)
     stage, col = F["stage"], STAGE_COLOR[F["stage"]]
     say(STAGE_TEXT[stage])
     if stage in STAGES:
