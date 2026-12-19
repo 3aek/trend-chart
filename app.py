@@ -389,6 +389,154 @@ def signals(kw, F, T, sido, sgg_name, sgg, did, place):
     return out
 
 
+
+# ── AI 폐업 예측 ─────────────────────────────────────────
+# 2015~2023년에 문 연 가게 약 78만 곳으로 학습한 그래디언트 부스팅 모델(트리 300개).
+# 문 열기 직전 달까지의 정보만으로 '3년 안에 문 닫을 확률'을 계산해요.
+PYEONG = 3.3058
+RISK_GROUPS = {
+    "가게 크기": ["면적"],
+    "프랜차이즈 여부": ["프랜차이즈"],
+    "동네 분위기": ["동네_과거폐업률", "동네_개업폐업비", "음식점수_시군구", "음식점수_동"],
+    "같은 업종 경쟁": ["같은업종수_시군구", "같은업종비율", "같은업종_최근개업비율"],
+    "업종 흐름": ["업종_전국개업증가", "업종_전국폐업비", "업종_과거폐업률"],
+    "아이템 유행 시점": ["아이템_개업증가", "아이템_누적가게", "아이템_정점대비", "아이템_정점후개월"],
+}
+
+
+@st.cache_resource(show_spinner=False)
+def load_risk_model():
+    z = np.load(DATA / "risk_model.npz")
+    meta = json.loads((DATA / "risk_meta.json").read_text(encoding="utf-8"))
+    return z["trees"], float(z["base"][0]), meta
+
+
+def risk_predict(X):
+    trees, base, _ = load_risk_model()
+    X = np.atleast_2d(np.asarray(X, float))
+    raw = np.full(len(X), base)
+    rows = np.arange(len(X))
+    for t in trees:
+        node = np.zeros(len(X), int)
+        for _ in range(64):
+            leaf = t[node, 5] == 1
+            if leaf.all():
+                break
+            x = X[rows, t[node, 0].astype(int)]
+            left = np.where(np.isnan(x), t[node, 2] == 1, x <= t[node, 1])
+            node = np.where(leaf, node, np.where(left, t[node, 3], t[node, 4]).astype(int))
+        raw += t[node, 6]
+    return 1 / (1 + np.exp(-raw))
+
+
+def mi_ym(ym):
+    ym = np.asarray(ym)
+    return (ym // 100 - 1990) * 12 + ym % 100 - 1
+
+
+@st.cache_resource(show_spinner=False)
+def risk_tables():
+    """2026년 12월에 문 연다고 가정할 때 필요한 동네·업종 지표"""
+    s, T = load_stores(), load_tables()
+    om = mi_ym(s["om"].values)
+    cm = np.where(s["cm"].values > 0, mi_ym(s["cm"].values), 10 ** 6)
+    E = int(mi_ym(END))
+    nS, U, nD = int(T["regions"]["sgg"].max()) + 1, 20, int(T["dongs"]["dong"].max()) + 1
+    sgg, u, dong = s["sgg"].values, s["u"].values, s["dong"].values
+    alive = (om <= E) & (cm > E)
+    o12 = (om > E - 12) & (om <= E)
+    o24 = (om > E - 24) & (om <= E - 12)
+    c12 = (cm > E - 12) & (cm <= E)
+    coh = (om > E - 96) & (om <= E - 36)
+    dead = coh & ((cm - om) < 36)
+    bc = lambda k, m, n: np.bincount(k[m], minlength=n).astype(float)
+    su = sgg * U + u
+    # 폐업 수는 2015년 이전에 문 연 가게까지 포함해야 해서 따로 계산해 둔 표 사용
+    c_sgg = pd.read_csv(DATA / "risk_sgg.csv").set_index("sgg")["c12"].reindex(range(nS), fill_value=0).values.astype(float)
+    c_u = pd.read_csv(DATA / "risk_u.csv").set_index("u")["c12"].reindex(range(U), fill_value=0).values.astype(float)
+    dongs_per_sgg = T["dongs"].groupby("sgg").size().reindex(range(nS), fill_value=1).values
+    return dict(
+        E=E,
+        A_sgg=bc(sgg, alive, nS), O_sgg=bc(sgg, o12, nS), C_sgg=c_sgg,
+        P_sgg=(bc(sgg, dead, nS) + 30) / (bc(sgg, coh, nS) + 100),
+        A_su=bc(su, alive, nS * U), O_su=bc(su, o12, nS * U),
+        A_dong=bc(dong, alive, nD), D_per=dongs_per_sgg,
+        O_u=bc(u, o12, U), O24_u=bc(u, o24, U), C_u=c_u,
+        P_u=(bc(u, dead, U) + 30) / (bc(u, coh, U) + 100),
+    )
+
+
+def modal_u(df):
+    m = df[df["u"] != 1]["u"].mode()
+    return int(m.iloc[0]) if len(m) else 1
+
+
+def risk_features(kw, sgg, did, area_m2, franchise):
+    R = risk_tables()
+    _, _, meta = load_risk_model()
+    E, U = R["E"], 20
+    s = load_stores()
+    df = s.iloc[find(kw)]
+    u = modal_u(df)
+    om = mi_ym(df["om"].values)
+    om = om[om <= E]
+    cnt = np.bincount(om - om.min(), minlength=E - om.min() + 1).astype(float) if len(om) else np.zeros(1)
+    k12, k24 = ((om > E - 12)).sum(), ((om > E - 24) & (om <= E - 12)).sum()
+    r3 = np.convolve(cnt, np.ones(3))[: len(cnt)]
+    peak = r3.max() if len(r3) else 0
+    last_peak = len(r3) - 1 - int(np.argmax(r3[::-1] >= peak)) if peak > 0 else 0
+    f = {
+        "음식점수_시군구": R["A_sgg"][sgg],
+        "같은업종수_시군구": R["A_su"][sgg * U + u],
+        "음식점수_동": R["A_dong"][did] if did is not None else R["A_sgg"][sgg] / R["D_per"][sgg],
+        "동네_개업폐업비": R["O_sgg"][sgg] / max(R["C_sgg"][sgg], 1),
+        "업종_전국개업증가": R["O_u"][u] / max(R["O24_u"][u], 1),
+        "업종_전국폐업비": R["C_u"][u] / max(R["O_u"][u], 1),
+        "아이템_개업증가": (k12 + 1) / (k24 + 1),
+        "아이템_누적가게": np.log1p(len(om)),
+        "아이템_정점대비": (r3[-1] if len(r3) else 0) / max(peak, 1),
+        "아이템_정점후개월": (len(r3) - 1 - last_peak) if peak > 0 else np.nan,
+        "개업월": ((E + 1) % 12) + 1,
+        "면적": area_m2,
+        "프랜차이즈": 1.0 if franchise else 0.0,
+        "동네_과거폐업률": R["P_sgg"][sgg],
+        "업종_과거폐업률": R["P_u"][u],
+    }
+    f["같은업종비율"] = f["같은업종수_시군구"] / max(f["음식점수_시군구"], 1)
+    f["같은업종_최근개업비율"] = R["O_su"][sgg * U + u] / max(f["같은업종수_시군구"], 1)
+    return np.array([f[c] for c in meta["features"]], float), u
+
+
+def risk_result(kw, sgg, did, area_m2, franchise):
+    """확률과, 각 요인을 '보통 가게' 값으로 바꿨을 때 확률이 얼마나 달라지는지"""
+    x, u = risk_features(kw, sgg, did, area_m2, franchise)
+    _, _, meta = load_risk_model()
+    names = meta["features"]
+    alts = []
+    for g, cols in RISK_GROUPS.items():
+        xa = x.copy()
+        for c in cols:
+            xa[names.index(c)] = meta["median"][c]
+        alts.append(xa)
+    p = risk_predict(np.vstack([x] + alts))
+    effects = {g: float(p[0] - p[i + 1]) for i, g in enumerate(RISK_GROUPS)}
+    return float(p[0]), effects
+
+
+def risk_html(p, effects):
+    pct = p * 100
+    col = GREEN if pct < 25 else (AMBER if pct < 40 else RED)
+    why = sorted(effects.items(), key=lambda kv: -abs(kv[1]))
+    chips = "".join(
+        chip(f"{g} {'▲' if e > 0 else '▼'} {abs(e) * 100:.0f}%p", RED if e > 0 else GREEN)
+        for g, e in why[:3] if abs(e) >= 0.01
+    )
+    return (f"<div class='summary'><div class='k' style='color:#8B95A1;font-size:14px'>AI 예측 · 3년 안에 문 닫을 확률</div>"
+            f"<div style='font-size:34px;font-weight:800;color:{col};letter-spacing:-0.02em'>{pct:.0f}%</div>"
+            f"<div class='d'>음식점 평균은 약 31%예요. 아래는 확률을 올리거나(▲) 내린(▼) 요인이에요.</div>"
+            f"<div style='margin-top:8px'>{chips or chip('평균과 크게 다르지 않아요', GRAY)}</div></div>"), col, pct
+
+
 def verdict(sig):
     reds = sum(1 for c, _, _ in sig.values() if c == RED)
     ambers = sum(1 for c, _, _ in sig.values() if c == AMBER)
@@ -405,7 +553,7 @@ def signal_html(sig):
     rows = "".join(
         f"<div class='sig'><div class='dot' style='background:{c}'></div><div><div class='k'>{k}</div>"
         f"<div class='v' style='color:{c if c != GRAY else TEXT}'>{v}</div><div class='d'>{d}</div></div></div>"
-        for k, (c, v, d) in sig.items()
+        for k, (c, v, d) in sig.items() if k != "AI 예측"
     )
     return f"<div class='summary'>{rows}</div>"
 
@@ -737,6 +885,19 @@ def page_diag(T):
         st.markdown(signal_html(sig), unsafe_allow_html=True)
         st.markdown("<div class='note'>시점: 최근 1년 전국 개업·폐업 흐름 · 경쟁: 같은 시도의 다른 시군구와 비교 · 생존: 이 아이템 가게의 3년 생존율을 음식점 전체와 비교</div>", unsafe_allow_html=True)
 
+        sec("AI 폐업 예측")
+        if sido == NATION or sgg_name == ALL:
+            say("시군구까지 고르면, AI가 <b>이 조건으로 문을 열 때 3년 안에 닫을 확률</b>을 계산해요.")
+        else:
+            c1, c2 = st.columns([1, 1], vertical_alignment="bottom")
+            pyeong = c1.number_input("가게 크기 (평)", min_value=3, max_value=300, value=15, step=1, key="d_pyeong")
+            fr = c2.toggle("프랜차이즈 가맹점", key="d_fr")
+            p, eff = risk_result(kw, sgg[0], did, pyeong * PYEONG, fr)
+            rh, rcol, rpct = risk_html(p, eff)
+            st.markdown(rh, unsafe_allow_html=True)
+            sig = {**sig, "AI 예측": (rcol, f"3년 안에 닫을 확률 {rpct:.0f}%", f"{pyeong}평 · {'프랜차이즈' if fr else '개인 가게'} 기준")}
+            st.markdown("<div class='note'>2015~2023년에 문 연 가게 약 78만 곳으로 학습했어요. 2021~2023년 가게로 시험했을 때, AI가 위험하다고 본 상위 10% 가게는 실제로 54%가 3년 안에 문을 닫았고, 안전하다고 본 하위 10%는 15%만 닫았어요. 매출·임대료는 반영하지 못해요.</div>", unsafe_allow_html=True)
+
         a, b = st.columns(2)
         if a.button(f"'{kw}' 하기 좋은 동네 찾기", key="to_rec"):
             st.session_state.update({"r_kw": kw, "r_mode": "이 아이템, 어디서 하면 좋을까?"})
@@ -790,8 +951,7 @@ def rec_regions(kw, sido, T):
     df = s.iloc[find(kw)]
     A, su, nat_u, nat_all = area_base()
     R = T["regions"].set_index("sgg")
-    u = df[df["u"] != 1]["u"].mode()
-    u = int(u.iloc[0]) if len(u) else 1
+    u = modal_u(df)
     act = df[df["cm"] == 0].groupby("sgg").size()
     X = A.join(act.rename("item")).fillna({"item": 0})
     X = X[X["rest"] >= 300]
