@@ -101,6 +101,9 @@ div[data-baseweb="select"] > div {{ border-radius: 14px; background: #F2F4F6; bo
 .st-key-nav [data-testid="stColumn"], .st-key-ex [data-testid="stColumn"] {{ flex: 1 1 0 !important; width: auto !important; }}
 .st-key-nav div.stButton > button {{ font-size: 0.92rem; padding: 0.6rem 0.3rem; }}
 .st-key-ex div.stButton > button {{ font-size: 0.9rem; padding: 0.45rem 0.3rem; border-radius: 999px; }}
+[class*="st-key-row_"] div.stButton > button {{ background: {GREEN_LIGHT}; color: {GREEN}; font-size: 0.88rem; padding: 0.4rem 0.2rem; border-radius: 999px; }}
+[class*="st-key-row_"] div.stButton > button:hover {{ background: #D5F0E4; color: {GREEN}; }}
+div[data-testid="stSegmentedControl"] button, div[data-testid="stButtonGroup"] button {{ border-radius: 999px !important; font-weight: 600; }}
 
 @media (max-width: 640px) {{
     .block-container {{ padding: 1.6rem 1rem 6.5rem; }}
@@ -110,7 +113,7 @@ div[data-baseweb="select"] > div {{ border-radius: 14px; background: #F2F4F6; bo
     .st-key-nav {{ position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000; background: white;
                   border-top: 1px solid #EEF0F2; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }}
     .st-key-nav div.stButton > button {{ font-size: 0.74rem; padding: 0.55rem 0.05rem; border-radius: 12px; white-space: nowrap; }}
-    [class*="st-key-row_"] div.stButton > button {{ font-size: 0.85rem; padding: 0.5rem 0.2rem; }}
+    [class*="st-key-row_"] div.stButton > button {{ font-size: 0.82rem; padding: 0.35rem 0.1rem; }}
 }}
 </style>
 """,
@@ -816,29 +819,34 @@ def page_home(T):
     tr = T["trending"].copy()
     tr["spark"] = tr["spark"].map(json.loads)
 
-    def rows(df, title, desc, color, key):
-        sec(title)
-        say(desc)
-        for i, (_, r) in enumerate(df.iterrows()):
-            g = int(r.growth)
-            gtxt = f"<span class='up'>+{g}%</span>" if g > 0 else f"<span class='down'>{g}%</span>"
-            with st.container(key=f"row_{key}{i}"):
-                a, b = st.columns([5, 1.2], vertical_alignment="center")
-                a.markdown(f"""<div class='listrow'><div><div class='name'>{r.keyword}</div>
-                    <div class='small'>최근 1년 {int(r.open_12m)}곳 개업 · 작년보다 {gtxt}</div></div>
-                    <div>{sparkline(r.spark, color)}</div></div>""", unsafe_allow_html=True)
-                if b.button("보기", key=f"v_{key}{i}"):
-                    go_to("진단", kw=r.keyword)
+    tr = tr[~tr["keyword"].isin(BRANDS)]  # 처음 보는 브랜드 이름은 빼기
 
-    rows(tr[(tr.growth > 20) & (tr.open_12m >= 30)].head(5), "요즘 빠르게 늘어나는 가게",
-         "최근 1년 새로 연 가게 수가 작년보다 크게 늘어난 아이템이에요. 그래프는 최근 2년간 매달 새로 연 가게 수예요.", GREEN, "up")
-    rows(tr[tr.growth < -15].sort_values("growth").head(5), "요즘 줄어드는 가게",
-         "작년보다 새로 여는 가게가 눈에 띄게 줄어든 아이템이에요.", BLUE, "dn")
-    hot = tr[(tr.closed_pct_24m >= 15) & (tr.open_12m >= 30)].sort_values("closed_pct_24m", ascending=False).head(5)
-    sec("벌써 많이 닫히고 있는 가게")
-    say("최근 2년 안에 문을 연 가게 중 이미 문 닫은 비율이 높은 아이템이에요. 화제가 돼도 오래 버티기 어려울 수 있어요.")
-    st.markdown("".join(chip(f"{r.keyword} {r.closed_pct_24m:.0f}%", RED) for _, r in hot.iterrows()), unsafe_allow_html=True)
-    st.markdown("<div class='note'>기준: 2026년 11월까지 인허가 기록. 행사·팝업처럼 60일 안에 닫은 임시 매장은 뺐어요.</div>", unsafe_allow_html=True)
+    st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+    sec("요즘 가게 흐름")
+    views = {
+        "늘어나는 가게": ("최근 1년 개업이 작년보다 크게 늘었어요.", GREEN, "up",
+                    tr[(tr.growth > 20) & (tr.open_12m >= 30)].sort_values("growth", ascending=False)),
+        "줄어드는 가게": ("작년보다 새로 여는 가게가 크게 줄었어요.", BLUE, "dn",
+                    tr[tr.growth < -15].sort_values("growth")),
+        "빨리 닫히는 가게": ("최근 2년 안에 연 가게 중 벌써 닫은 비율이 높아요.", RED, "hot",
+                      tr[(tr.closed_pct_24m >= 15) & (tr.open_12m >= 30)].sort_values("closed_pct_24m", ascending=False)),
+    }
+    pick = st.segmented_control("보기", list(views), default="늘어나는 가게", key="home_seg", label_visibility="collapsed") or "늘어나는 가게"
+    desc, color, key, df = views[pick]
+    say(desc)
+    for i, (_, r) in enumerate(df.head(4).iterrows()):
+        if key == "hot":
+            info = f"2년 안에 연 가게 중 <span class='up'>{r.closed_pct_24m:.0f}%</span>가 벌써 닫음"
+        else:
+            g = int(r.growth)
+            info = f"최근 1년 {int(r.open_12m)}곳 개업 · 작년보다 " + (f"<span class='up'>+{g}%</span>" if g > 0 else f"<span class='down'>{g}%</span>")
+        with st.container(key=f"row_{key}{i}"):
+            c1, c2 = st.columns([5, 1.2], vertical_alignment="center")
+            c1.markdown(f"""<div class='listrow'><div><div class='name'>{r.keyword}</div><div class='small'>{info}</div></div>
+                <div>{sparkline(r.spark, color)}</div></div>""", unsafe_allow_html=True)
+            if c2.button("보기", key=f"v_{key}{i}"):
+                go_to("진단", kw=r.keyword)
+    st.markdown("<div class='note' style='margin-top:10px'>그래프: 최근 2년간 매달 새로 연 가게 수 · 2026년 11월까지 인허가 기록 기준</div>", unsafe_allow_html=True)
 
 
 # ── 화면: 진단 ───────────────────────────────────────────
