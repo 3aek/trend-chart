@@ -194,7 +194,8 @@ def load_tables():
     m = rd("items_monthly.csv")
     m["month"] = pd.to_datetime(m["month"])
     return dict(regions=rd("regions.csv"), dongs=rd("dongs.csv"), upjong=rd("upjong.csv"), trending=rd("trending.csv"),
-                monthly=m, meta=rd("items_meta.csv"), late=rd("late_curve.csv"), late_item=rd("late_by_item.csv"))
+                monthly=m, meta=rd("items_meta.csv"), late=rd("late_curve.csv"), late_item=rd("late_by_item.csv"),
+                kw=rd("kw_stats.csv"), kw_sgg=rd("kw_sgg.csv"))
 
 
 @st.cache_data(show_spinner=False)
@@ -291,15 +292,28 @@ def gate():
 NATION = "전국"
 
 
+ALL = "전체"
+
+
+def sgg_codes(T, sido, sgg_name):
+    """선택한 시군구 코드들(튜플). 시군구 '전체'면 그 시도의 모든 시군구."""
+    R = T["regions"]
+    R = R[R["시도"] == sido]
+    if sgg_name != ALL:
+        R = R[R["시군구"] == sgg_name]
+    return tuple(int(x) for x in R["sgg"])
+
+
 def area_of(s, T, sido, sgg_name, dong_name):
     """선택한 지역의 가게만 돌려줌. 전국이면 전체."""
     R, Dg = T["regions"], T["dongs"]
     if sido == NATION:
         return s, NATION, None, None
-    sgg = int(R[(R["시도"] == sido) & (R["시군구"] == sgg_name)]["sgg"].iloc[0])
-    area, place, did = s[s["sgg"] == sgg], sgg_name, None
+    sgg = sgg_codes(T, sido, sgg_name)
+    place = sido if sgg_name == ALL else sgg_name
+    area, did = s[s["sgg"].isin(sgg)], None
     if dong_name and dong_name != "전체":
-        did = int(Dg[(Dg["sgg"] == sgg) & (Dg["동"] == dong_name)]["dong"].iloc[0])
+        did = int(Dg[(Dg["sgg"] == sgg[0]) & (Dg["동"] == dong_name)]["dong"].iloc[0])
         area = area[area["dong"] == did]
         place = f"{sgg_name} {dong_name}"
     return area, place, sgg, did
@@ -329,8 +343,20 @@ def signals(kw, F, T, sido, sgg_name, sgg, did, place):
 
     if sido == NATION:
         out["경쟁"] = (GRAY, "지역을 고르면 보여드려요", "시도와 시군구를 선택해 주세요")
+    elif sgg_name == ALL:
+        df, R = F["df"], T["regions"]
+        alive = df[df["cm"] == 0]
+        A = area_base()[0]
+        rest_sido = A["rest"].groupby(R.set_index("sgg")["시도"]).sum()
+        item_sido = alive.groupby(alive["sgg"].map(R.set_index("sgg")["시도"])).size().reindex(rest_sido.index, fill_value=0)
+        rate = item_sido / rest_sido * 1000
+        n_here, r_here, r_avg = int(item_sido.get(sido, 0)), rate.get(sido, 0), item_sido.sum() / rest_sido.sum() * 1000
+        ratio = r_here / r_avg if r_avg else 0
+        c, v = (RED, "많은 편") if ratio >= 1.3 else ((GREEN, "적은 편") if ratio <= 0.7 else (AMBER, "평균 수준"))
+        out["경쟁"] = (c, f"{v} · {sido}에 {n_here}곳", f"음식점 1,000곳당 {r_here:.1f}곳 (전국 평균 {r_avg:.1f}곳)")
     else:
         df, R = F["df"], T["regions"]
+        sgg = sgg[0]
         sggs = R[R["시도"] == sido]["sgg"]
         alive = df[df["cm"] == 0]
         per = alive[alive["sgg"].isin(sggs)].groupby("sgg").size().reindex(sggs, fill_value=0)
@@ -499,7 +525,7 @@ def national_dead3():
 @st.cache_data(show_spinner=False)
 def local_words(sgg):
     s = load_stores()
-    pool = s[s["sgg"] == sgg]
+    pool = s[s["sgg"].isin(sgg)]
     new_names = pool[pool["om"] > ym_shift(END, -12)]["name"]
     old_names = pool[(pool["om"] > ym_shift(END, -48)) & (pool["om"] <= ym_shift(END, -12))]["name"]
     cn, co = name_words(new_names), name_words(old_names)
@@ -552,13 +578,13 @@ def detail_region(area, place, sgg, sgg_name, T, figs):
     sec("요즘 새로 생긴 가게 이름")
     picked = local_words(sgg)
     if picked:
-        say(f"{sgg_name}에서 최근 1년 새로 연 가게 이름 중, 그 전 3년보다 <b>훨씬 자주 쓰인 단어</b>예요. 이 동네에 요즘 무엇이 들어오는지 보여줘요.")
+        say(f"{place.split()[0] if sgg_name == ALL else sgg_name}에서 최근 1년 새로 연 가게 이름 중, 그 전 3년보다 <b>훨씬 자주 쓰인 단어</b>예요. 이 동네에 요즘 무엇이 들어오는지 보여줘요.")
         st.markdown("".join(f"<span class='word'>{w}<span>{n}곳</span></span>" for w, n, _ in picked), unsafe_allow_html=True)
     else:
         say("최근 1년 새로 생긴 가게 이름에서 눈에 띄게 늘어난 단어가 없어요.")
 
     sec("이 동네에서 오래 버티는 업종")
-    loc = s[(s["sgg"] == sgg) & (s["om"] >= 201501) & (s["om"] <= 202112)]
+    loc = s[(s["sgg"].isin(sgg)) & (s["om"] >= 201501) & (s["om"] <= 202112)]
     L = dead3(loc)
     L = L[L["size"] >= 20].join(national_dead3()["mean"].rename("nat")).join(U.set_index("u"))
     L = L[L["업종"] != "기타 음식점"]
@@ -572,7 +598,7 @@ def detail_region(area, place, sgg, sgg_name, T, figs):
         for _, r in L.iterrows():
             f4.add_trace(go.Scatter(x=[r.nat * 100, r["mean"] * 100], y=[r.업종, r.업종], mode="lines", line=dict(color=LINE, width=3), showlegend=False, hoverinfo="skip"))
         f4.add_trace(go.Scatter(x=L["nat"] * 100, y=L["업종"], mode="markers", name="전국", marker=dict(color="#C9CED4", size=12)))
-        f4.add_trace(go.Scatter(x=L["mean"] * 100, y=L["업종"], mode="markers", name=sgg_name, marker=dict(color=GREEN, size=13)))
+        f4.add_trace(go.Scatter(x=L["mean"] * 100, y=L["업종"], mode="markers", name=place, marker=dict(color=GREEN, size=13)))
         f4.update_xaxes(title_text="3년 안에 문 닫은 비율 (%) · 왼쪽일수록 오래 버팀", ticksuffix="%")
         f4 = style(f4, max(260, 30 * len(L) + 90))
         show(f4)
@@ -646,24 +672,40 @@ def page_home(T):
 
 
 # ── 화면: 진단 ───────────────────────────────────────────
-def region_inputs(T, prefix, default_sido=None):
+def region_inputs(T, prefix, default_sido=None, with_dong=True):
     """시도·시군구·동 선택. 전국도 고를 수 있음."""
     R, Dg = T["regions"], T["dongs"]
+    ss = st.session_state
+
+    def pick(col, label, opts, key, want):
+        if key in ss and ss[key] not in opts:
+            del ss[key]
+        if key in ss:
+            return col.selectbox(label, opts, key=key)
+        return col.selectbox(label, opts, index=opts.index(want) if want in opts else 0, key=key)
+
     sidos = [NATION] + sorted(R["시도"].unique())
-    want = st.session_state.get(f"{prefix}sido") or default_sido or NATION
-    a, b, c = st.columns(3)
-    sido = a.selectbox("시도", sidos, index=sidos.index(want) if want in sidos else 0, key=f"{prefix}w_sido")
+    a, b, c = st.columns(3) if with_dong else (*st.columns(2), None)
+    sido = pick(a, "시도", sidos, f"{prefix}w_sido", ss.get(f"{prefix}sido") or default_sido or NATION)
     sgg_name, dong_name = None, None
     if sido != NATION:
         sggs = R[R["시도"] == sido].sort_values("시군구")["시군구"].tolist()
-        cur = st.session_state.get(f"{prefix}sgg")
-        sgg_name = b.selectbox("시군구", sggs, index=sggs.index(cur) if cur in sggs else 0, key=f"{prefix}w_sgg")
-        sgg = int(R[(R["시도"] == sido) & (R["시군구"] == sgg_name)]["sgg"].iloc[0])
-        dongs = ["전체"] + Dg[(Dg["sgg"] == sgg) & (Dg["동"] != "기타")].sort_values("동")["동"].tolist()
-        curd = st.session_state.get(f"{prefix}dong")
-        dong_name = c.selectbox("동·읍·면", dongs, index=dongs.index(curd) if curd in dongs else 0, key=f"{prefix}w_dong")
-    st.session_state[f"{prefix}sido"], st.session_state[f"{prefix}sgg"], st.session_state[f"{prefix}dong"] = sido, sgg_name, dong_name
+        if len(sggs) > 1:
+            sggs = [ALL] + sggs
+        sgg_name = pick(b, "시군구", sggs, f"{prefix}w_sgg", ss.get(f"{prefix}sgg"))
+        if with_dong and sgg_name != ALL:
+            sgg = int(R[(R["시도"] == sido) & (R["시군구"] == sgg_name)]["sgg"].iloc[0])
+            dongs = ["전체"] + Dg[(Dg["sgg"] == sgg) & (Dg["동"] != "기타")].sort_values("동")["동"].tolist()
+            dong_name = pick(c, "동·읍·면", dongs, f"{prefix}w_dong", ss.get(f"{prefix}dong"))
+    ss[f"{prefix}sido"], ss[f"{prefix}sgg"], ss[f"{prefix}dong"] = sido, sgg_name, dong_name
     return sido, sgg_name, dong_name
+
+
+def set_region(prefix, sido, sgg_name, dong_name="전체"):
+    """다른 화면에서 지역을 미리 골라 둘 때"""
+    ss = st.session_state
+    ss.update({f"{prefix}sido": sido, f"{prefix}sgg": sgg_name, f"{prefix}dong": dong_name,
+               f"{prefix}w_sido": sido, f"{prefix}w_sgg": sgg_name, f"{prefix}w_dong": dong_name})
 
 
 def page_diag(T):
@@ -696,9 +738,9 @@ def page_diag(T):
         st.markdown("<div class='note'>시점: 최근 1년 전국 개업·폐업 흐름 · 경쟁: 같은 시도의 다른 시군구와 비교 · 생존: 이 아이템 가게의 3년 생존율을 음식점 전체와 비교</div>", unsafe_allow_html=True)
 
         a, b = st.columns(2)
-        if a.button("다른 후보와 비교하기", key="to_cmp"):
-            st.session_state.update({"c_a": kw, "c_ka": kw, "c_kw": kw, "c_kb": ""})
-            go_to("비교")
+        if a.button(f"'{kw}' 하기 좋은 동네 찾기", key="to_rec"):
+            st.session_state.update({"r_kw": kw, "r_mode": "이 아이템, 어디서 하면 좋을까?"})
+            go_to("기회 찾기")
 
         with st.expander(f"'{kw}' 자세히 보기", expanded=True):
             detail_item(kw, F, T, figs)
@@ -718,65 +760,179 @@ def page_diag(T):
     st.markdown(f"<div class='note'>가게 이름에 '{kw}'가 들어간 음식점 기준이에요. 기존 가게가 메뉴만 추가한 경우는 포함되지 않아요.</div>" if kw else "", unsafe_allow_html=True)
 
 
-# ── 화면: 비교 ───────────────────────────────────────────
-def page_compare(T):
+# ── 화면: 추천 ───────────────────────────────────────────
+BRANDS = {"야야할매", "케이찹", "슈퍼크리스피"}  # 브랜드 이름은 아이템 추천에서 제외
+
+
+@st.cache_data(show_spinner=False)
+def area_base():
+    """시군구별 영업 중 음식점 수, 업종별 3년 생존율, 최근 1년 개업·폐업"""
     s = load_stores()
-    st.markdown("<div class='title'>후보 비교</div>", unsafe_allow_html=True)
-    mode = st.radio("무엇을 비교할까요?", ["아이템 두 개", "동네 두 곳"], horizontal=True, key="c_mode")
-    for k, src in (("c_ka", "c_a"), ("c_kb", "c_b"), ("c_kw", "c_a")):
-        if k not in st.session_state:
-            st.session_state[k] = st.session_state.get(src, "")
-    if mode == "아이템 두 개":
-        a, b = st.columns(2)
-        ka = a.text_input("후보 A", placeholder="예: 베이글", key="c_ka").strip()
-        kb = b.text_input("후보 B", placeholder="예: 소금빵", key="c_kb").strip()
-        st.session_state["c_a"], st.session_state["c_b"] = ka, kb
-        say("같은 동네 기준으로 비교해요. 전국으로 두면 지역 경쟁은 빼고 비교해요.")
-        sido, sgg_name, dong_name = region_inputs(T, "c_")
-        cands = [(ka, (sido, sgg_name, dong_name)), (kb, (sido, sgg_name, dong_name))]
-    else:
-        kw = st.text_input("아이템", placeholder="예: 베이글", key="c_kw").strip()
-        st.session_state["c_a"] = kw
-        say("동네 A")
-        ra = region_inputs(T, "ca_", default_sido="서울특별시")
-        say("동네 B")
-        rb = region_inputs(T, "cb_", default_sido="서울특별시")
-        cands = [(kw, ra), (kw, rb)]
+    alive = s[s["cm"] == 0].groupby("sgg").size().rename("rest")
+    b = s[(s["om"] >= 201501) & (s["om"] <= 202112)]
+    life = np.where(b["cm"] > 0, (b["cm"] // 100 - b["om"] // 100) * 12 + (b["cm"] % 100 - b["om"] % 100), 999)
+    b = b.assign(ok=life >= 36)
+    su = b.groupby(["sgg", "u"])["ok"].agg(["mean", "size"]).reset_index()
+    sa = b.groupby("sgg")["ok"].mean().rename("alive_all")
+    o12 = s[s["om"] > ym_shift(END, -12)].groupby("sgg").size().rename("o12")
+    c12 = s[(s["cm"] > ym_shift(END, -12)) & (s["cm"] <= END)].groupby("sgg").size().rename("c12")
+    A = pd.concat([alive, sa, o12, c12], axis=1).fillna(0)
+    nat_u = b.groupby("u")["ok"].mean()
+    return A, su, nat_u, float(b["ok"].mean())
 
-    if not all(k for k, _ in cands):
-        say("비교할 후보를 모두 입력해 주세요.")
-        return
 
-    results = []
-    for kw, (sido, sgg_name, dong_name) in cands:
-        F = item_facts(kw)
-        if len(F["df"]) == 0:
+def rank_pct(x, ascending=True):
+    return x.rank(pct=True, ascending=ascending)
+
+
+def rec_regions(kw, sido, T):
+    s = load_stores()
+    df = s.iloc[find(kw)]
+    A, su, nat_u, nat_all = area_base()
+    R = T["regions"].set_index("sgg")
+    u = df[df["u"] != 1]["u"].mode()
+    u = int(u.iloc[0]) if len(u) else 1
+    act = df[df["cm"] == 0].groupby("sgg").size()
+    X = A.join(act.rename("item")).fillna({"item": 0})
+    X = X[X["rest"] >= 300]
+    if sido != NATION:
+        X = X[X.index.map(lambda i: R.loc[i, "시도"] == sido)]
+    p0 = act.sum() / A["rest"].sum()
+    X["expected"] = X["rest"] * p0
+    X = X[X["expected"] >= 1.5]  # 아이템이 자리 잡을 만한 규모의 동네만
+    X["supply"] = (X["item"] + 0.5) / (X["expected"] + 0.5)
+    loc_u = su[su["u"] == u].set_index("sgg")
+    X["alive_u"] = loc_u["mean"].where(loc_u["size"] >= 30).reindex(X.index)
+    X["alive"] = X["alive_u"].fillna(X["alive_all"]) * 100
+    X["vital"] = X["o12"] / X["c12"].clip(lower=1)
+    X["score"] = 0.5 * rank_pct(X["supply"], ascending=False) + 0.35 * rank_pct(X["alive"]) + 0.15 * rank_pct(X["vital"])
+    X["시도"], X["시군구"] = R.loc[X.index, "시도"].values, R.loc[X.index, "시군구"].values
+    nat = (nat_u.get(u, nat_all)) * 100
+    upname = T["upjong"].set_index("u").loc[u, "업종"]
+    return X.sort_values("score", ascending=False), nat, upname, p0
+
+
+def page_rec(T):
+    st.markdown("<div class='title'>기회 찾기</div>", unsafe_allow_html=True)
+    say("진단이 '위험한지'를 알려준다면, 여기서는 <b>대신 어디서, 무엇을</b> 해볼 만한지 찾아줘요.")
+    modes = ["이 아이템, 어디서 하면 좋을까?", "이 동네에서, 무엇을 하면 좋을까?"]
+    if "r_mode" in st.session_state and st.session_state["r_mode"] not in modes:
+        del st.session_state["r_mode"]
+    mode = st.radio("무엇을 찾을까요?", modes, key="r_mode", label_visibility="collapsed")
+
+    if mode == modes[0]:
+        a, b = st.columns([1.3, 1])
+        if "r_kw" not in st.session_state:
+            st.session_state["r_kw"] = st.session_state.get("kw", "")
+        kw = a.text_input("아이템", placeholder="예: 베이글", key="r_kw").strip()
+        sidos = [NATION] + sorted(T["regions"]["시도"].unique())
+        sido = b.selectbox("찾을 범위", sidos, key="r_sido")
+        if not kw:
+            say("아이템을 입력해 주세요.")
+            return
+        if len(find(kw)) == 0:
             say(f"'{kw}'이(가) 들어간 가게를 찾지 못했어요.")
             return
-        area, place, sgg, did = area_of(s, T, sido, sgg_name, dong_name)
-        sig = signals(kw, F, T, sido, sgg_name, sgg, did, place)
-        label = f"{kw} · {place}" if mode == "동네 두 곳" else kw
-        results.append((label, F, sig))
+        X, nat, upname, p0 = rec_regions(kw, sido, T)
+        if len(X) < 3:
+            say("비교할 지역이 너무 적어요. 범위를 넓혀 주세요.")
+            return
+        st.markdown(f"<div class='title' style='margin-top:16px'>'{kw}' 하기 좋은 동네</div>", unsafe_allow_html=True)
+        say(f"음식점 규모에 비해 <b>{kw} 가게가 적고</b>, 같은 업종({upname}) 가게가 <b>오래 버티고</b>, 최근 음식점이 <b>늘어나는</b> 시군구 순서예요.")
+        for i, (sgg, r) in enumerate(X.head(5).iterrows()):
+            more = "적어요" if r["item"] < r["expected"] * 0.8 else ("비슷해요" if r["item"] <= r["expected"] * 1.2 else "많아요")
+            alive_txt = f"같은 업종 3년 생존 {r['alive']:.0f}% (전국 {nat:.0f}%)"
+            vital_txt = "최근 1년 음식점이 늘어남" if r["vital"] >= 1 else "최근 1년 음식점이 줄어듦"
+            with st.container(key=f"row_rec{i}"):
+                c1, c2 = st.columns([5, 1.3], vertical_alignment="center")
+                c1.markdown(f"""<div class='listrow'><div><div class='name'>{i + 1}. {r['시도'][:2]} {r['시군구']}</div>
+                    <div class='small'>{kw} {int(r['item'])}곳 · 평균이라면 {r['expected']:.1f}곳 있을 규모라 {more}</div>
+                    <div class='small'>{alive_txt} · {vital_txt}</div></div></div>""", unsafe_allow_html=True)
+                if c2.button("진단", key=f"rd{i}"):
+                    set_region("d_", r["시도"], r["시군구"])
+                    go_to("진단", kw=kw)
 
-    cols = st.columns(2)
-    for col, (label, F, sig) in zip(cols, results):
-        vcol, vtext = verdict(sig)
-        col.markdown(f"<div class='mid' style='font-size:1.15rem;font-weight:700;margin-top:10px'>{label}</div><div style='color:{vcol};font-weight:700'>{vtext}</div>", unsafe_allow_html=True)
-        col.markdown(signal_html(sig), unsafe_allow_html=True)
-
-    if mode == "아이템 두 개":
-        sec("매달 새로 연 가게")
+        sec("한눈에 보기")
+        say("오른쪽 위로 갈수록 좋아요. 가로는 '가게가 적은 정도', 세로는 '오래 버티는 정도'예요. 초록 점이 추천 Top 5예요.")
+        top = X.head(5).index
         fig = go.Figure()
-        for (label, F, _), c in zip(results, [GREEN, BLUE]):
-            t = monthly(F["df"])
-            fig.add_trace(go.Scatter(x=t["date"], y=t["open"].rolling(3, min_periods=1).mean(), name=label, mode="lines", line=dict(color=c, width=3)))
-        fig.update_yaxes(title_text="문 연 가게 (3개월 평균)")
-        show(style(fig, 300))
-        sec("얼마나 버텼을까")
-        curves = [(label, F["sv"]) for label, F, _ in results if len(F["sv"]) >= 3]
-        if curves:
-            show(fig_survival(curves))
-    st.markdown("<div class='note'>각 후보의 자세한 내용은 '진단' 탭에서 볼 수 있어요.</div>", unsafe_allow_html=True)
+        rest = X.drop(index=top)
+        fig.add_trace(go.Scatter(x=1 / rest["supply"], y=rest["alive"], mode="markers", name="다른 시군구",
+                                 marker=dict(color="#D1D6DB", size=8), text=rest["시군구"], hovertemplate="%{text}<extra></extra>"))
+        tp = X.loc[top]
+        fig.add_trace(go.Scatter(x=1 / tp["supply"], y=tp["alive"], mode="markers+text", name="추천", text=tp["시군구"],
+                                 textposition="top center", marker=dict(color=GREEN, size=13), hovertemplate="%{text}<extra></extra>"))
+        fig.update_xaxes(title_text="가게가 적은 정도 (오른쪽일수록 적음)", type="log", showticklabels=False)
+        fig.update_yaxes(title_text="같은 업종 3년 생존율 (%)")
+        show(style(fig, 360))
+
+        worst = X.sort_values("score").head(3)
+        sec("조심할 동네")
+        say("반대로 이미 가게가 많고, 오래 버티기 어려웠던 곳이에요.")
+        st.markdown("".join(chip(f"{r['시도'][:2]} {r['시군구']} · {int(r['item'])}곳", RED) for _, r in worst.iterrows()), unsafe_allow_html=True)
+        st.markdown("<div class='note'>인구·매출 데이터가 없어 '가게가 적다'가 곧 수요가 있다는 뜻은 아니에요. 그래서 같은 업종이 그 동네에서 얼마나 오래 버텼는지를 함께 봤어요. 음식점이 300곳 이상인 시군구만 비교해요.</div>", unsafe_allow_html=True)
+
+    else:
+        sido, sgg_name, _ = region_inputs(T, "r_", default_sido="서울특별시", with_dong=False)
+        if sido == NATION:
+            say("시도와 시군구를 골라 주세요.")
+            return
+        R = T["regions"]
+        sgg = sgg_codes(T, sido, sgg_name)
+        btn_sgg = sgg_name
+        if sgg_name == ALL:
+            sgg_name = sido
+        A, su, nat_u, nat_all = area_base()
+        rest = float(A["rest"].reindex(list(sgg)).fillna(0).sum())
+        K, KS = T["kw"], T["kw_sgg"]
+        K = K[~K["keyword"].isin(BRANDS)].copy()
+        K["stage"] = [stage_of(r.open12, r.prev12, r.close12, r.active) for r in K.itertuples()]
+        K["growth"] = np.where(K["prev12"] > 0, (K["open12"] / K["prev12"].clip(lower=1) - 1) * 100, 999)
+        local = KS[KS["sgg"].isin(sgg)].groupby("keyword")["active"].sum()
+        K["here"] = K["keyword"].map(local).fillna(0)
+        K["expected"] = rest * K["active"] / A["rest"].sum()
+        K["gap"] = K["expected"] - K["here"]
+        st.markdown(f"<div class='title' style='margin-top:16px'>요즘 뜨는 아이템, {sgg_name}에는?</div>", unsafe_allow_html=True)
+        say(f"전국에서 <b>지금 늘어나는 아이템</b>이 {sgg_name}에는 얼마나 들어와 있는지 봤어요. <b>아직 적은 것</b>일수록 먼저 살펴볼 만해요. (영업 중인 음식점 {int(rest):,}곳 기준)")
+        good = K[K["stage"].isin(["성장", "등장"])].copy()
+        good["ratio"] = (good["here"] + 0.5) / (good["expected"] + 0.5)
+        good = good.sort_values("ratio")
+        for i, (_, r) in enumerate(good.iterrows()):
+            g = f"작년보다 개업 {r.growth:+.0f}%"
+            if r.here < r.expected * 0.8 and r.expected - r.here >= 1:
+                tag, col = "아직 적음", GREEN
+            elif r.here <= r.expected * 1.2 or r.here - r.expected < 2:
+                tag, col = "평균 수준", GRAY
+            else:
+                tag, col = "이미 많음", RED
+            with st.container(key=f"row_rk{i}"):
+                c1, c2 = st.columns([5, 1.3], vertical_alignment="center")
+                c1.markdown(f"""<div class='listrow'><div><div class='name'>{r.keyword} {chip(tag, col)}</div>
+                    <div class='small'>전국: {r.stage} · {g}</div>
+                    <div class='small'>{sgg_name}: 지금 {int(r.here)}곳 · 평균이라면 {r.expected:.1f}곳 있을 규모</div></div></div>""", unsafe_allow_html=True)
+                if c2.button("진단", key=f"rk{i}"):
+                    set_region("d_", sido, btn_sgg)
+                    go_to("진단", kw=r.keyword)
+        if ((good["here"] < good["expected"] * 0.8) & (good["expected"] - good["here"] >= 1)).sum() == 0:
+            say("늘어나는 아이템이 이 동네엔 이미 충분히 들어와 있어요. 새 아이템보다는 아래처럼 이 동네에서 오래 버틴 업종을 보는 게 나아요.")
+
+        sec("이 동네에서 오래 버티는 업종")
+        loc = su[su["sgg"].isin(sgg)].assign(ok=lambda x: x["mean"] * x["size"]).groupby("u")[["ok", "size"]].sum().reset_index()
+        loc = loc.assign(mean=loc["ok"] / loc["size"].clip(lower=1))
+        loc = loc[(loc["size"] >= 30) & (loc["u"] != 1)]
+        if len(loc):
+            loc["nat"] = loc["u"].map(nat_u)
+            loc["diff"] = (loc["mean"] - loc["nat"]) * 100
+            loc = loc.join(T["upjong"].set_index("u"), on="u").sort_values("diff", ascending=False)
+            say(f"2015~2021년에 문 연 가게 기준, {sgg_name}에서 <b>전국보다 오래 버틴 업종</b>이에요.")
+            st.markdown("".join(chip(f"{r.업종} 3년 생존 {r['mean'] * 100:.0f}% (전국 {r.nat * 100:.0f}%)", GREEN) for _, r in loc.head(3).iterrows()), unsafe_allow_html=True)
+
+        bad = K[K["stage"].isin(["정리", "포화"]) & (K["here"] > K["expected"] * 1.2) & (K["here"] >= 3)].sort_values("gap").head(4)
+        if len(bad):
+            sec("이 동네에선 조심할 아이템")
+            say("전국적으로 이미 꺾였는데, 이 동네에는 평균보다 많이 들어와 있는 아이템이에요.")
+            st.markdown("".join(chip(f"{r.keyword} · {int(r.here)}곳 (평균 {r.expected:.1f}곳)", RED) for _, r in bad.iterrows()), unsafe_allow_html=True)
+        st.markdown("<div class='note'>후보는 홈 화면에서 쓰는 주요 아이템 60여 개 중 최근 1년 개업이 늘어난 것들이에요(브랜드 이름 제외). '평균이라면'은 이 동네 음식점 수에 전국 평균 비율을 곱한 값이에요.</div>", unsafe_allow_html=True)
 
 
 # ── 화면: 지난 유행 ───────────────────────────────────────
@@ -825,7 +981,7 @@ def main():
     if not gate():
         return
     T = load_tables()
-    pages = ["홈", "진단", "비교", "지난 유행"]
+    pages = ["홈", "진단", "기회 찾기", "지난 유행"]
     cur = st.session_state.get("page", "홈")
     if cur not in pages:
         cur = "홈"
@@ -834,7 +990,7 @@ def main():
         for c, p in zip(cols, pages):
             if c.button(p, key=f"nav_{p}", type="primary" if p == cur else "secondary"):
                 go_to(p)
-    {"홈": page_home, "진단": page_diag, "비교": page_compare, "지난 유행": page_lesson}[cur](T)
+    {"홈": page_home, "진단": page_diag, "기회 찾기": page_rec, "지난 유행": page_lesson}[cur](T)
     st.markdown("<div class='note' style='margin-top:36px'>출처: 행정안전부 지방행정 인허가 데이터(일반·휴게음식점), 네이버 데이터랩 검색어 트렌드</div>", unsafe_allow_html=True)
 
 
